@@ -6,7 +6,7 @@ creation_rules:
     age: >-
       age1gg750u2ugtrt7469rweftl7r3tnkqxn8mclak5vw2gjrjueutv6ss4putn,
       age1sl9fhtp47a392yxgntrzhd6tahkpccv3qzaxq9u9zgdvx3863e7q3tmehd,
-      age10uwrgag9yfgkfmuz3wdpuz4u9cp3rrw3ctugvkyf9ywwnvvjpp7q7q9lze
+      age1d94s8ekr8w5w86shc6pr68h5c65mf0z2c82tnwk5wafesrrskqhq8hfwxk
   - path_regex: secrets/infra\.enc\.env$
     age: >-
       age1gg750u2ugtrt7469rweftl7r3tnkqxn8mclak5vw2gjrjueutv6ss4putn,
