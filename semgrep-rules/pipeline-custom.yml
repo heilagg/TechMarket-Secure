@@ -1,0 +1,58 @@
+# Test rules:   semgrep --test semgrep-rules/
+rules:
+  - id: techmarket-secret-read-from-environ
+    message: >-
+      Secret read straight from os.environ. Use secret("NAME") from settings.py so the
+      value can come from a file rendered by Vault Agent (NAME_FILE) and a missing secret
+      fails closed.
+    severity: WARNING
+    languages: [python]
+    metadata: {cwe: "CWE-522: Insufficiently Protected Credentials", owasp: "A02:2025 Security Misconfiguration"}
+    patterns:
+      - pattern-either:
+          - pattern: os.environ.get("$NAME", ...)
+          - pattern: os.environ["$NAME"]
+          - pattern: os.getenv("$NAME", ...)
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: (?i).*(SECRET|PASSWORD|PASSWD|TOKEN|PRIVATE|_KEY).*
+
+  - id: techmarket-secret-in-log
+    message: >-
+      A password, token or secret is written to a log or printed. Logs go to stdout and
+      the log system, where many people can read them. Log an id or a masked value instead.
+    severity: ERROR
+    languages: [python]
+    metadata: {cwe: "CWE-532: Insertion of Sensitive Information into Log File", owasp: "A09:2025 Security Logging and Alerting Failures"}
+    patterns:
+      - pattern-either:
+          - pattern: $LOG.debug(..., $X, ...)
+          - pattern: $LOG.info(..., $X, ...)
+          - pattern: $LOG.warning(..., $X, ...)
+          - pattern: $LOG.error(..., $X, ...)
+          - pattern: $LOG.exception(..., $X, ...)
+          - pattern: $LOG.critical(..., $X, ...)
+          - pattern: print(..., $X, ...)
+      - metavariable-regex:
+          metavariable: $X
+          regex: (?i).*(password|passwd|secret|token|api_key|secret_id).*
+
+  - id: techmarket-docker-latest-tag
+    message: >-
+      Base image uses the floating "latest" tag. Pin a version (and ideally a @sha256 digest)
+      so every build uses the image that Trivy scanned.
+    severity: ERROR
+    languages: [dockerfile]
+    metadata: {cwe: "CWE-1357: Reliance on Insufficiently Trustworthy Component", owasp: "A03:2025 Software Supply Chain Failures"}
+    pattern-either:
+      - pattern: FROM $IMAGE:latest
+      - pattern: FROM $IMAGE:latest AS $STAGE
+
+  - id: techmarket-docker-user-root
+    message: The container must not run as root. Create a user and switch to it with USER app.
+    severity: ERROR
+    languages: [dockerfile]
+    metadata: {cwe: "CWE-250: Execution with Unnecessary Privileges", owasp: "A02:2025 Security Misconfiguration"}
+    pattern-either:
+      - pattern: USER root
+      - pattern: USER 0
