@@ -1,6 +1,6 @@
 import secrets
 import string
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
@@ -10,6 +10,7 @@ from django.core.paginator import Paginator
 from django.db.models import Avg, Max, Min, Q, Sum
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from rest_framework import status
@@ -120,14 +121,35 @@ def catalog(request):
             | Q(category__name__icontains=query)
             | Q(description__icontains=query)
         )
-    if category:
-        products = products.filter(category_id=category)
-    if brand:
-        products = products.filter(brand_id=brand)
-    if min_price:
-        products = products.filter(price__gte=min_price)
-    if max_price:
-        products = products.filter(price__lte=max_price)
+    def valid_id(value):
+        try:
+            parsed = int(value)
+            return parsed if 1 <= parsed <= 2**63 - 1 else None
+        except (TypeError, ValueError):
+            return None
+
+    def valid_price(value):
+        try:
+            parsed = Decimal(value)
+            if not parsed.is_finite() or not Decimal('0') <= parsed <= Decimal('99999999.99'):
+                return None
+            return parsed
+        except (InvalidOperation, TypeError, ValueError):
+            return None
+
+    category_id = valid_id(category) if category else None
+    brand_id = valid_id(brand) if brand else None
+    min_value = valid_price(min_price) if min_price else None
+    max_value = valid_price(max_price) if max_price else None
+
+    if category_id is not None:
+        products = products.filter(category_id=category_id)
+    if brand_id is not None:
+        products = products.filter(brand_id=brand_id)
+    if min_value is not None:
+        products = products.filter(price__gte=min_value)
+    if max_value is not None:
+        products = products.filter(price__lte=max_value)
 
     sort_map = {
         'price_asc': 'price',
@@ -268,7 +290,15 @@ def login_page(request):
         if form.is_valid():
             login(request, form.get_user())
             messages.success(request, 'You are signed in.')
-            return redirect(request.GET.get('next') or 'home')
+
+            next_url = request.GET.get('next')
+            if next_url and url_has_allowed_host_and_scheme(
+                url=next_url,
+                allowed_hosts={request.get_host()},
+                require_https=request.is_secure(),
+            ):
+                return redirect(next_url)
+            return redirect('home')
     else:
         form = LoginForm(request)
     return render(request, 'shop/auth/login.html', {'form': form})
