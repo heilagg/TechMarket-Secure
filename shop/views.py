@@ -22,6 +22,7 @@ from rest_framework.views import APIView
 from .forms import LoginForm, ProfileForm, RegisterForm
 from .models import Brand, Category, CustomerProfile, Order, Phone
 from .serializers import OrderSerializer
+from .security_logging import log_security_event
 
 
 def _cart(request):
@@ -236,6 +237,8 @@ def checkout(request):
             item['phone'].save(update_fields=['sold_count', 'stock', 'in_stock'])
         request.session['cart'] = {}
         request.session.pop('applied_promo_code', None)
+        log_security_event("order.placed", request=request,
+                           items=len(items), total=str(total))
         messages.success(request, 'Order placed successfully. We are preparing your tech.')
         return redirect('orders')
     totals = _checkout_totals(request, total)
@@ -249,6 +252,7 @@ def register_view(request):
             user = form.save()
             CustomerProfile.objects.get_or_create(user=user)
             login(request, user)
+            log_security_event("auth.register", request=request, user=user, email=user.email)
             request.session['show_lucky_wheel'] = True
             messages.success(request, 'Welcome to TechMarket. Spin your welcome reward.')
             return redirect('home')
@@ -282,6 +286,7 @@ def profile(request):
         form = ProfileForm(request.POST, instance=request.user)
         if form.is_valid():
             form.save()
+            log_security_event("profile.updated", request=request)
             messages.success(request, 'Profile updated.')
             return redirect('profile')
     else:

@@ -26,3 +26,5 @@ keys.txt
 # Vault lab: AppRole credentials and secrets rendered by Vault Agent
 infra/vault/approle/
 infra/vault/rendered/
+# security logs (runtime, not committed)
+logs/*.log
