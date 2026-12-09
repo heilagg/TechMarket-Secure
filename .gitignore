@@ -17,3 +17,6 @@ venv/
 __pycache__/
 *.sqlite3
 reports/
+
+# security logs (runtime, not committed)
+logs/*.log
