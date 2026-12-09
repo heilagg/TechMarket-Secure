@@ -76,15 +76,17 @@ Reports go to `reports/` (HTML and JSON).
 ```yaml
 dast:
   runs-on: ubuntu-latest
+  env:
+    CI_TEST_PASSWORD: ${{ secrets.CI_TEST_PASSWORD }}
   steps:
     - uses: actions/checkout@v4
     - uses: actions/setup-python@v5
       with: {python-version: "3.12"}
     - run: pip install -r requirements.txt
     - run: python manage.py migrate
-    - run: python manage.py shell -c "from django.contrib.auth.models import User; User.objects.create_user('ci_user', password='Ci-Test-Pass-12345')"
+    - run: python manage.py shell -c 'import os; from django.contrib.auth.models import User; User.objects.create_user("ci_user", password=os.environ["CI_TEST_PASSWORD"])'
     - run: nohup python manage.py runserver 127.0.0.1:8000 &
-    - run: sleep 5 && python scripts/security_tests.py --user ci_user --password 'Ci-Test-Pass-12345' --report reports/security.json
+    - run: sleep 5 && python scripts/security_tests.py --user ci_user --password "$CI_TEST_PASSWORD" --report reports/security.json
     - uses: actions/upload-artifact@v4
       with: {name: security-report, path: reports/}
 ```
