@@ -14,6 +14,7 @@ RUN apt-get update \
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    HOME=/tmp \
     DJANGO_SETTINGS_MODULE=techmarket_project.settings_prod
 
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin app \
