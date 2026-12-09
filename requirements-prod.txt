@@ -1,0 +1,3 @@
+# Runtime dependencies added by the security work, on top of requirements.txt
+gunicorn==23.0.0
+whitenoise==6.9.0

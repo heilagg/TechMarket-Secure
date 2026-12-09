@@ -1,0 +1,81 @@
+# TechMarket runtime: WAF in front, hardened app container behind it, DAST on demand.
+#
+#   cp .env.example .env            (then edit)
+#   docker compose build
+#   docker compose run --rm web python manage.py migrate
+#   docker compose up -d
+#   docker compose logs --no-color web | python scripts/log_alerts.py
+#   docker compose --profile dast run --rm zap       # ZAP scan through the WAF
+#
+# Only the WAF is published. The app is on an internal network with no internet access.
+
+services:
+  waf:
+    image: owasp/modsecurity-crs:nginx   # pin by digest for production
+    ports:
+      - "8084:8080"
+    environment:
+      BACKEND: http://web:8000
+      PORT: "8080"
+      PROXY: "1"
+      PARANOIA: "1"
+      ANOMALY_INBOUND: "5"
+      ANOMALY_OUTBOUND: "4"
+      MODSEC_RULE_ENGINE: ${WAF_MODE:-DetectionOnly}
+      MODSEC_AUDIT_LOG_FORMAT: JSON
+    depends_on:
+      web:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    logging: &logging
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    networks: [edge, internal]
+    restart: unless-stopped
+
+  web:
+    build: .
+    env_file: .env
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 200
+    mem_limit: 512m
+    cpus: 1.0
+    volumes:
+      - db_data:/data            # the only writable path besides /tmp
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "scripts/healthcheck.py"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging: *logging
+    networks: [internal]
+    restart: unless-stopped
+
+  zap:                            # dynamic scan, runs only with --profile dast
+    image: ghcr.io/zaproxy/zaproxy:stable
+    profiles: ["dast"]
+    command: zap-baseline.py -t http://waf:8080 -r zap-report.html -J zap-report.json -I
+    volumes:
+      - ./reports:/zap/wrk:rw
+    depends_on:
+      - waf
+    networks: [edge]
+
+networks:
+  edge: {}
+  internal:
+    internal: true                # no route to the internet
+
+volumes:
+  db_data: {}
