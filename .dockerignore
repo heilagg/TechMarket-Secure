@@ -1,0 +1,14 @@
+.git
+.github
+.env
+.env.*
+!.env.example
+venv/
+.venv/
+__pycache__/
+*.sqlite3
+secrets/
+infra/
+docs/
+semgrep-rules/
+*.agekey

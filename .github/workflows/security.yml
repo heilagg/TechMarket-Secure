@@ -1,5 +1,4 @@
 # TechMarket DevSecOps pipeline: runs on every pull request and every push to main.
-# Each job is a security gate; "security-gate" is the single required status check.
 name: security-pipeline
 
 on:
@@ -19,6 +18,7 @@ concurrency:
 env:
   PYTHON_VERSION: "3.12"
   GITLEAKS_VERSION: "8.24.3"
+  TRIVY_VERSION: "0.69.3"     # check github.com/aquasecurity/trivy/releases for a newer one
 
 jobs:
   secrets-scan:
@@ -153,7 +153,101 @@ jobs:
       - name: Unit and security regression tests
         run: python manage.py test --verbosity 2
 
-  security-gate:
+  container:
+    name: Container (hadolint + Trivy + SBOM)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint Dockerfile (hadolint - gate)
+        run: docker run --rm -i hadolint/hadolint:v2.12.0 hadolint --failure-threshold warning - < Dockerfile
+      - name: Build image
+        run: docker build --pull -t techmarket:ci .
+      - name: Install Trivy (pinned version, sha256 verified)
+        run: |
+          base="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"
+          tarball="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -fsSLO "$base/$tarball"
+          curl -fsSLO "$base/trivy_${TRIVY_VERSION}_checksums.txt"
+          grep " ${tarball}\$" "trivy_${TRIVY_VERSION}_checksums.txt" | sha256sum --check
+          tar xzf "$tarball" trivy
+          sudo install -m 0755 trivy /usr/local/bin/trivy
+          trivy --version
+      - name: Dockerfile misconfiguration scan (gate - HIGH, CRITICAL)
+        run: trivy config --exit-code 1 --severity HIGH,CRITICAL .
+      - name: Image vulnerability scan (gate - fixable HIGH, CRITICAL)
+        run: trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed techmarket:ci
+      - name: Reports (SARIF + CycloneDX SBOM)
+        if: always()
+        run: |
+          trivy image --format sarif --output trivy-image.sarif techmarket:ci
+          trivy image --format cyclonedx --output sbom.cdx.json techmarket:ci
+      - name: Upload SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@4bfa242aa49c5f7c6770b98670d354a7dfac05f8 # v3.39.1
+        continue-on-error: true
+        with:
+          sarif_file: trivy-image.sarif
+          category: trivy
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: container-reports
+          path: |
+            trivy-image.sarif
+            sbom.cdx.json
+  dast:
+      name: DAST (OWASP ZAP baseline)
+      needs: container
+      runs-on: ubuntu-latest
+      steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and start the app (production settings, plain HTTP inside the runner)
+        run: |
+          docker build -t techmarket:ci .
+          key=$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')
+          echo "::add-mask::$key"
+          docker run -d --name app -p 8000:8000 \
+            -e DJANGO_SECRET_KEY="$key" -e DJANGO_DEBUG=False \
+            -e DJANGO_SECURE_SSL_REDIRECT=False -e DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1 \
+            techmarket:ci sh -c "python manage.py migrate --noinput && python manage.py seed_demo && exec gunicorn techmarket_project.wsgi:application -b 0.0.0.0:8000 --access-logfile -"
+          for i in $(seq 1 30); do curl -fsS -o /dev/null http://localhost:8000/ && break; sleep 2; done
+          curl -fsS -o /dev/null http://localhost:8000/
+      - name: ZAP baseline scan (gate - rules marked FAIL below)
+        run: |
+          mkdir -p zap-out
+          # FAIL = these alerts break the build; all other alerts stay WARN
+          printf '%s\t%s\t%s\n' \
+            10020 FAIL "(Missing anti-clickjacking header)" \
+            10021 FAIL "(X-Content-Type-Options header missing)" \
+            10011 FAIL "(Cookie without Secure flag)" \
+            10054 FAIL "(Cookie without SameSite attribute)" \
+            10023 FAIL "(Debug error messages)" \
+            90022 FAIL "(Application error disclosure)" \
+            10098 FAIL "(Cross-domain misconfiguration / CORS)" \
+            > zap-out/rules.tsv
+          chmod -R a+rwX zap-out
+          docker run --rm --network host -v "$PWD/zap-out:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t http://localhost:8000 -c rules.tsv -I \
+            -r zap-report.html -J zap-report.json -w zap-report.md
+      - name: Summary on the job page
+        if: always()
+        run: cat zap-out/zap-report.md >> "$GITHUB_STEP_SUMMARY" || true
+      - name: App logs (only when something failed)
+        if: failure()
+        run: docker logs app 2>&1 | tail -100
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: dast-report
+          path: zap-out/
+  security-gate:  
     name: security-gate
     if: always()
     needs: [secrets-scan, sast, sca, tests]
