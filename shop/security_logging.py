@@ -15,22 +15,9 @@ from django.contrib.auth.signals import (
 )
 from django.dispatch import receiver
 
+from .masking import redact_mapping
+
 security_logger = logging.getLogger("security")
-
-# Keys whose values must never reach the logs, even by accident.
-_SENSITIVE_KEYS = ("password", "passwd", "token", "secret", "authorization",
-                   "cvv", "card", "api_key")
-
-
-def _redact(detail: dict) -> dict:
-    """Drop obviously sensitive keys from the detail payload."""
-    clean = {}
-    for key, value in detail.items():
-        if any(s in key.lower() for s in _SENSITIVE_KEYS):
-            clean[key] = "***"
-        else:
-            clean[key] = value
-    return clean
 
 
 class JsonFormatter(logging.Formatter):
@@ -83,7 +70,7 @@ def log_security_event(event, request=None, user=None, outcome="success", **deta
         "path": getattr(request, "path", None),
     }
     if detail:
-        extra["detail"] = _redact(detail)
+        extra["detail"] = redact_mapping(detail)
     security_logger.info(event, extra=extra)
 
 

@@ -252,7 +252,7 @@ def register_view(request):
             user = form.save()
             CustomerProfile.objects.get_or_create(user=user)
             login(request, user)
-            log_security_event("auth.register", request=request, user=user)
+            log_security_event("auth.register", request=request, user=user, email=user.email)
             request.session['show_lucky_wheel'] = True
             messages.success(request, 'Welcome to TechMarket. Spin your welcome reward.')
             return redirect('home')
