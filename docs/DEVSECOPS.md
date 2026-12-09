@@ -8,50 +8,99 @@ Owner: Student 2 (DevSecOps & Automation Lead)
 2. Code + tests. Secrets go to `.env` (copy from `.env.example`), never into code.
 3. `git commit` → **pre-commit hooks** run: private-key detection, gitleaks, bandit, semgrep custom rules, no direct commits to `main`.
 4. `git push -u origin feature/<short-name>` → open a Pull Request (template has a security checklist).
-5. **CI `security-pipeline`** runs; the PR can be merged only when `security-gate` is green **and** 1 code-owner approved.
+5. **CI `security-pipeline`** and **`secrets-provisioning`** run; the PR can be merged only when `security-gate` and the two secrets checks are green **and** 1 code-owner approved.
 6. Squash-merge, delete the branch.
+
+Small changes can also be made in the GitHub web editor (pencil → **Commit changes** → new branch → PR). Web edits skip the local pre-commit hooks, but every CI gate still runs.
 
 ## 2. Local setup
 
 ```bash
-python -m venv venv && source venv/bin/activate      # Windows: venv\Scripts\activate
+python -m venv venv && source venv/bin/activate      # Windows: .\venv\Scripts\Activate.ps1
 pip install -r requirements.txt pre-commit
 cp .env.example .env                                  # then set DJANGO_SECRET_KEY
 pre-commit install
 pre-commit run --all-files
-python manage.py migrate && python manage.py runserver
+python manage.py migrate && python manage.py seed_demo && python manage.py runserver
 ```
 Semgrep does not run natively on Windows – use WSL, or run `SKIP=semgrep git commit ...`; CI still enforces it.
+
+### Container (same image as CI)
+
+```bash
+docker build -t techmarket:local .
+docker run --rm -p 8000:8000 -e DJANGO_SECRET_KEY=local-test-key-change-me-0123456789abcdef -e DJANGO_DEBUG=False -e DJANGO_SECURE_SSL_REDIRECT=False -e DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1 techmarket:local sh -c "python manage.py migrate --noinput && python manage.py seed_demo && exec gunicorn techmarket_project.wsgi:application -b 0.0.0.0:8000"
+```
+The image runs as a non-root user (uid 10001) with `DEBUG=False`; static files are served by the proxy in front of it, not by Django.
+
+### Secrets: SOPS + age and the Vault demo
+
+* Personal age key: `~/.config/sops/age/keys.txt` (never committed). Public keys of every developer and of CI are listed in `.sops.yaml`.
+* Edit encrypted secrets with `sops edit secrets/app.enc.env`; after a change to `.sops.yaml` run `sops updatekeys <file>`.
+* Vault + Vault Agent + AppRole demo: `infra/vault/bootstrap.sh`, `demo-api.sh`, `rotate.sh`, `down.sh` (bash, e.g. WSL). Full guide: [SECRETS.md](SECRETS.md).
+
+### Windows notes
+
+* Shell scripts must keep Unix line endings. If a script fails with `bash\r: No such file or directory`, run `sed -i 's/\r$//' <script>` in WSL. `.gitattributes` keeps `*.sh` and `Dockerfile` as LF.
+* Long `docker run` commands are written on one line so they work in PowerShell and bash alike.
 
 ## 3. Security gates
 
 | Stage | Tool | Where | Fails the build when |
 |---|---|---|---|
-| Secret scanning | gitleaks (default + custom Django/Keycloak rules) | pre-commit, CI (full history) | any secret found |
+| Secret scanning | gitleaks (default + custom Django/Keycloak rules) | pre-commit, CI (full history of the change and `main`) | any secret found |
 | SAST | Bandit | pre-commit, CI | severity ≥ medium and confidence ≥ medium |
-| SAST | Semgrep: p/django, p/python, custom `semgrep-rules/` | pre-commit (custom), CI | any ERROR-severity finding |
+| SAST | Semgrep: p/django, p/python, custom `semgrep-rules/` (self-tested with `semgrep --test`) | pre-commit (custom), CI | any ERROR-severity finding, or a failing rule test |
 | SCA | pip-audit | CI | any known vulnerability in `requirements.txt` |
-| SCA | Dependency Review, Dependabot | PRs / weekly | new dependency with high CVE |
+| SCA | Dependency Review, Dependabot (7-day cooldown) | PRs / weekly | new dependency with high CVE |
 | Config | `manage.py check --deploy` | CI | any warning for production settings |
 | Tests | Django tests incl. IDOR / authz regression tests | CI | any failing test |
+| Container | hadolint | CI | any Dockerfile warning or error |
+| Container | Trivy config + Trivy image | CI | HIGH/CRITICAL misconfiguration, or a HIGH/CRITICAL CVE that has a fix |
+| Container | Trivy SBOM (CycloneDX) | CI | never (report only) |
+| DAST | OWASP ZAP baseline against the running image | CI | an alert marked FAIL (clickjacking, nosniff, cookie Secure/SameSite, debug errors, error disclosure, CORS) |
+| Pipeline | zizmor (workflows + Dependabot config) | CI | any medium+ finding |
+| Secrets in Git | `secrets-provisioning`: plaintext check, SOPS decrypt + deploy check, CI key must not open `infra.enc.env` | CI | a plaintext value, a failed decrypt, or too-broad CI access |
+| Merge | `security-gate` + ruleset `protect-main` | GitHub | any job above not successful, or no code-owner approval |
 
-Reports: GitHub → Security → Code scanning (SARIF), and workflow artifacts.
+### Where the reports are
+
+* **Security tab → Code scanning:** gitleaks, Bandit, Semgrep, Trivy (SARIF).
+* **Run page → job summary:** pip-audit results, ZAP report summary.
+* **Run page → Artifacts:** `sast-reports`, `sca-report`, `container-reports` (Trivy SARIF + `sbom.cdx.json`), `dast-report` (`zap-report.html`).
 
 ## 4. Secrets management
 
-* App configuration comes only from environment variables (`DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`).
-* The app refuses to start without `DJANGO_SECRET_KEY`; `DEBUG` defaults to `False`.
-* CI secrets are stored in GitHub → Settings → Secrets and variables → Actions (`DJANGO_SECRET_KEY_CI`).
-* Infra secrets (Keycloak admin, DB, client secret) live in `infra/.env` (git-ignored).
-* Encrypted secrets in Git (SOPS + age) and the HashiCorp Vault setup: see [SECRETS.md](SECRETS.md).
+* The app reads every secret through `secret("NAME")` in `settings.py`: from a file when `NAME_FILE` is set (Vault Agent), otherwise from the environment. A missing secret stops the app.
+* Encrypted secrets live in Git as `secrets/*.enc.env` (SOPS + age); CI decrypts `app.enc.env` with the `SOPS_AGE_KEY` Actions secret and cannot open `infra.enc.env`.
+* CI secrets are stored in GitHub → Settings → Secrets and variables → Actions (`SOPS_AGE_KEY`, `DJANGO_SECRET_KEY_CI`).
+* Inventory, Vault setup and rotation steps: see [SECRETS.md](SECRETS.md).
 
 ### Secret rotation log
 | Date | Secret | Reason | Action |
 |---|---|---|---|
 | 2026-10 | Django `SECRET_KEY` | Hardcoded in `settings.py` since the initial commit (found by custom gitleaks rule) | Moved to env var, new key generated, old key invalidated; fingerprint added to `.gitleaksignore` |
+| 2026-12 | CI age key (`SOPS_AGE_KEY`) and `secrets/*.enc.env` | Moving SOPS from the Lab 10 branch to `main`; the previous CI private key was not available | New personal and CI age keys, fresh secret values generated, files re-encrypted (`sops updatekeys`), Actions secret replaced |
 
 ## 5. Handling a finding
 
 * **True positive** → fix in the same PR (or open an issue labelled `security` with severity + owner).
-* **False positive** → add `# nosemgrep: <rule-id>` / `# nosec <test-id>` **with a comment explaining why**; the reviewer must approve the justification.
-* Never weaken a gate in `.github/workflows/` without approval of the DevSecOps lead (enforced by CODEOWNERS).
+* **False positive or accepted risk** → one exceptions process for every tool, always with a reason in a comment and reviewer approval:
+
+| Tool | How to make an exception |
+|---|---|
+| Semgrep | `# nosemgrep: <rule-id>` + why |
+| Bandit | `# nosec <test-id>` + why |
+| Trivy | CVE in `.trivyignore` with a reason and an expiry date (`exp:YYYY-MM-DD`) |
+| gitleaks | finding fingerprint in `.gitleaksignore` + why (only after the value was rotated or proven fake) |
+| ZAP | change the alert's line in the `printf` rules list of the `dast` job (FAIL ↔ WARN) |
+
+* Incidents (leaked secret, critical CVE on `main`, suspicious pipeline change): follow [INCIDENT_RESPONSE.md](INCIDENT_RESPONSE.md).
+
+## 6. Rules for changing the pipeline
+
+* Changes to `.github/`, scanner configs and `requirements.txt` only through a PR approved by a code owner (CODEOWNERS); the ruleset has no bypass.
+* The `pipeline-audit` (zizmor) job must stay green.
+* Every action is pinned to a full commit SHA; every `actions/checkout` uses `persist-credentials: false`; `permissions` stay minimal (`contents: read` by default).
+* A new gate job must be added to the `needs:` list of `security-gate`, otherwise it does not block merges.
+* Never weaken a gate in `.github/workflows/` without approval of the DevSecOps lead.
