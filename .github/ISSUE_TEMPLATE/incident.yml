@@ -1,0 +1,49 @@
+name: Security incident
+description: Record and track a security incident (see docs/INCIDENT_RESPONSE.md)
+title: "[INCIDENT] "
+labels: ["incident"]
+body:
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      options:
+        - SEV1 (data or money lost, active attacker)
+        - SEV2 (attack in progress, contained)
+        - SEV3 (suspicious, no impact)
+    validations:
+      required: true
+  - type: input
+    id: detected
+    attributes:
+      label: When and how was it detected?
+      placeholder: "2026-12-10 14:05, alert brute_force from log_alerts.py"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: assets
+    attributes:
+      label: Affected assets and threat IDs
+      placeholder: "A1 accounts, T7"
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence (log lines, request_id, screenshots)
+  - type: textarea
+    id: containment
+    attributes:
+      label: Containment actions taken
+  - type: textarea
+    id: fix
+    attributes:
+      label: Root cause and fix (link the pull request)
+  - type: textarea
+    id: lessons
+    attributes:
+      label: Lessons learned and new control or test

@@ -14,7 +14,8 @@ from django.views.decorators.http import require_POST
 
 from rest_framework import status
 from rest_framework.authtoken.models import Token
-from rest_framework.decorators import api_view, authentication_classes, permission_classes
+from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
+from rest_framework.throttling import AnonRateThrottle
 from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -337,11 +338,16 @@ def not_found(request, exception=None):
     return render(request, 'shop/404.html', status=404)
 
 
+class LoginRateThrottle(AnonRateThrottle):
+    scope = 'login'
+
+
 # ---------------------------------------------------------------------------
 # Function-Based Views (DRF-декораторы) — Token-based authentication
 # ---------------------------------------------------------------------------
 
 @api_view(['POST'])
+@throttle_classes([LoginRateThrottle])
 @authentication_classes([])
 @permission_classes([AllowAny])
 def login_view(request):
@@ -365,7 +371,9 @@ def login_view(request):
             status=status.HTTP_401_UNAUTHORIZED,
         )
 
-    token, _ = Token.objects.get_or_create(user=user)
+    # Rotate the API token on every successful login.
+    Token.objects.filter(user=user).delete()
+    token = Token.objects.create(user=user)
     return Response(
         {
             'token': token.key,
