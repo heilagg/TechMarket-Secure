@@ -12,6 +12,8 @@ RUN groupadd --system --gid 10001 app \
 WORKDIR /app
 COPY --from=build /install /usr/local
 COPY --chown=app:app . .
+
+RUN chown app:app /app
 USER app
 EXPOSE 8000
 CMD ["gunicorn", "techmarket_project.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "2", "--access-logfile", "-"]
