@@ -95,7 +95,7 @@ The image runs as a non-root user (uid 10001) with `DEBUG=False`; static files a
 | gitleaks | finding fingerprint in `.gitleaksignore` + why (only after the value was rotated or proven fake) |
 | ZAP | change the alert's line in the `printf` rules list of the `dast` job (FAIL ↔ WARN) |
 
-* Incidents (leaked secret, critical CVE on `main`, suspicious pipeline change): follow [INCIDENT_RESPONSE.md](INCIDENT_RESPONSE.md).
+* Incidents (leaked secret, critical CVE on `main`, suspicious pipeline change): follow [PIPELINE_INCIDENT_RESPONSE.md](PIPELINE_INCIDENT_RESPONSE.md).
 
 ## 6. Rules for changing the pipeline
 
