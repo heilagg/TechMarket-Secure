@@ -8,6 +8,7 @@ Everything environment-specific comes from environment variables. The app refuse
 start without a real SECRET_KEY and an explicit list of allowed hosts.
 """
 import os
+import tempfile
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -77,7 +78,7 @@ CORS_ALLOW_CREDENTIALS = True
 CACHES = {
     'default': {
         'BACKEND': 'django.core.cache.backends.filebased.FileBasedCache',
-        'LOCATION': os.environ.get('DJANGO_CACHE_DIR', '/tmp/django_cache'),
+        'LOCATION': os.environ.get('DJANGO_CACHE_DIR', os.path.join(tempfile.gettempdir(), 'django_cache')),
     }
 }
 _rf = dict(globals().get('REST_FRAMEWORK', {}))
