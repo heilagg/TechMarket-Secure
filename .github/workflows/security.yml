@@ -1,5 +1,4 @@
 # TechMarket DevSecOps pipeline: runs on every pull request and every push to main.
-# Each job is a security gate; "security-gate" is the single required status check.
 name: security-pipeline
 
 on:
@@ -19,6 +18,7 @@ concurrency:
 env:
   PYTHON_VERSION: "3.12"
   GITLEAKS_VERSION: "8.24.3"
+  TRIVY_VERSION: "0.69.3"     # check github.com/aquasecurity/trivy/releases for a newer one
 
 jobs:
   secrets-scan:
@@ -147,6 +147,54 @@ jobs:
           DJANGO_SECURE_SSL_REDIRECT: "True"
       - name: Unit and security regression tests
         run: python manage.py test --verbosity 2
+
+  container:
+    name: Container (hadolint + Trivy + SBOM)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint Dockerfile (hadolint - gate)
+        run: docker run --rm -i hadolint/hadolint:v2.12.0 hadolint --failure-threshold warning - < Dockerfile
+      - name: Build image
+        run: docker build --pull -t techmarket:ci .
+      - name: Install Trivy (pinned version, sha256 verified)
+        run: |
+          base="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"
+          tarball="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -fsSLO "$base/$tarball"
+          curl -fsSLO "$base/trivy_${TRIVY_VERSION}_checksums.txt"
+          grep " ${tarball}\$" "trivy_${TRIVY_VERSION}_checksums.txt" | sha256sum --check
+          tar xzf "$tarball" trivy
+          sudo install -m 0755 trivy /usr/local/bin/trivy
+          trivy --version
+      - name: Dockerfile misconfiguration scan (gate - HIGH, CRITICAL)
+        run: trivy config --exit-code 1 --severity HIGH,CRITICAL .
+      - name: Image vulnerability scan (gate - fixable HIGH, CRITICAL)
+        run: trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed techmarket:ci
+      - name: Reports (SARIF + CycloneDX SBOM)
+        if: always()
+        run: |
+          trivy image --format sarif --output trivy-image.sarif techmarket:ci
+          trivy image --format cyclonedx --output sbom.cdx.json techmarket:ci
+      - name: Upload SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@4bfa242aa49c5f7c6770b98670d354a7dfac05f8 # v3.39.1
+        continue-on-error: true
+        with:
+          sarif_file: trivy-image.sarif
+          category: trivy
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: container-reports
+          path: |
+            trivy-image.sarif
+            sbom.cdx.json
 
   security-gate:
     name: security-gate
