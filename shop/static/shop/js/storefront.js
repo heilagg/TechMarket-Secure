@@ -8,8 +8,8 @@ document.querySelectorAll('[data-dismiss-alert]').forEach((button) => {
     button.addEventListener('click', () => button.closest('.alert')?.remove());
 });
 
-function getCookie(name) {
-    return document.cookie.split('; ').find((row) => row.startsWith(`${name}=`))?.split('=')[1];
+function getCsrfToken() {
+    return document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
 }
 
 const wheel = document.querySelector('[data-wheel]');
@@ -21,7 +21,7 @@ if (wheel && spinButton && result) {
         result.textContent = '';
         const response = await fetch(spinButton.dataset.spinUrl, {
             method: 'POST',
-            headers: { 'X-CSRFToken': getCookie('csrftoken') || '' },
+            headers: { 'X-CSRFToken': getCsrfToken() },
         });
         const data = await response.json();
         const fullSpins = 2160;

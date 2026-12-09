@@ -47,6 +47,8 @@ DATABASES = {
 
 # --- Static files and middleware ----------------------------------------------
 STATIC_ROOT = BASE_DIR / 'staticfiles'
+WHITENOISE_ALLOW_ALL_ORIGINS = False
+
 _mw = [m for m in _BASE_MIDDLEWARE if m != 'whitenoise.middleware.WhiteNoiseMiddleware']
 _security_at = _mw.index('django.middleware.security.SecurityMiddleware')
 _mw.insert(_security_at + 1, 'whitenoise.middleware.WhiteNoiseMiddleware')
@@ -106,3 +108,5 @@ LOGGING = {
         'django.security': {'handlers': ['console'], 'level': 'INFO', 'propagate': False},
     },
 }
+
+CSRF_COOKIE_HTTPONLY = True

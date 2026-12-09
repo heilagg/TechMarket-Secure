@@ -23,6 +23,8 @@ services:
       ANOMALY_OUTBOUND: "4"
       MODSEC_RULE_ENGINE: ${WAF_MODE:-DetectionOnly}
       MODSEC_AUDIT_LOG_FORMAT: JSON
+      CORS_HEADER_ACCESS_CONTROL_ALLOW_HEADERS: "Content-Type, Authorization, X-CSRFToken"
+      CORS_HEADER_403_ALLOW_ORIGIN: "http://localhost:8084"
     depends_on:
       web:
         condition: service_healthy
