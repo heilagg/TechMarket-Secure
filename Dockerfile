@@ -6,6 +6,12 @@ RUN pip wheel --no-cache-dir --wheel-dir /wheels -r requirements.txt -r requirem
 
 # ---- runtime stage ----
 FROM python:3.12-slim
+
+RUN apt-get update \
+ && apt-get upgrade -y \
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/*
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     DJANGO_SETTINGS_MODULE=techmarket_project.settings_prod
