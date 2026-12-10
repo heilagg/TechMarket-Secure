@@ -62,6 +62,7 @@ class Context:
         self.login_path = args.login_path
         self.auth = None
         self.token_value = None
+        self.api_auth = None
 
     def url(self, path):
         return self.base + path
@@ -83,6 +84,17 @@ class Context:
                 self.token_value, self.auth = result
         return self.auth
 
+    def get_api_auth(self):
+        if self.api_auth is None:
+            status, _, text = request(
+                'POST', self.url('/api/token/'),
+                body={'username': self.user, 'password': self.password},
+            )
+            data = as_json(text)
+            if status == 200 and data.get('access'):
+                self.api_auth = {'Authorization': f"Bearer {data['access']}"}
+        return self.api_auth
+
 
 TESTS = []
 # which threat in docs/THREAT_MODEL.md each check covers
@@ -99,7 +111,7 @@ def test(tid, title, severity):
 
 @test('S1', 'Customer cannot set their own order status', 'High')
 def t1(c):
-    auth = c.get_auth()
+    auth = c.get_api_auth()
     if not auth:
         return 'SKIP', 'login failed (check --user/--password/--login-path)'
     s, _, text = request('POST', c.url('/api/orders/'), auth, {'phone': c.phone_id, 'quantity': 1, 'status': 'delivered'})
@@ -111,7 +123,7 @@ def t1(c):
 
 @test('S2', 'Order quantity is validated (0, negative, huge, text)', 'Medium')
 def t2(c):
-    auth = c.get_auth()
+    auth = c.get_api_auth()
     if not auth:
         return 'SKIP', 'login failed'
     bad, errors = [], []
@@ -138,7 +150,7 @@ def t4(c):
               '/catalog/?brand=' + 'A' * 5000, '/products/99999999/', '/api/orders/abc/']
     errors = []
     for p in probes:
-        s, _, _ = request('GET', c.url(p), c.get_auth())
+        s, _, _ = request('GET', c.url(p), c.get_api_auth())
         if s >= 500:
             errors.append(f'{p[:40]} -> {s}')
     return ('FAIL', '; '.join(errors)) if errors else ('PASS', f'{len(probes)} malformed requests, no 5xx')
