@@ -223,8 +223,9 @@ jobs:
           key=$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')
           echo "::add-mask::$key"
           docker run -d --name app -p 8000:8000 \
+            -e DJANGO_DB_PATH=/data/db.sqlite3 \
             -e DJANGO_SECRET_KEY="$key" -e DJANGO_DEBUG=False \
-            -e DJANGO_SECURE_SSL_REDIRECT=False -e DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1 \
+            -e DJANGO_HTTPS=False -e DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1 \
             techmarket:ci sh -c "python manage.py migrate --noinput && python manage.py seed_demo && exec gunicorn techmarket_project.wsgi:application -b 0.0.0.0:8000 --access-logfile -"
           for i in $(seq 1 30); do curl -fsS -o /dev/null http://localhost:8000/ && break; sleep 2; done
           curl -fsS -o /dev/null http://localhost:8000/
@@ -256,6 +257,7 @@ jobs:
         with:
           name: dast-report
           path: zap-out/
+
 
   pipeline-audit:
     name: Pipeline security (zizmor)
