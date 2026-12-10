@@ -28,12 +28,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0              # scan the full git history, not only the last commit
+          persist-credentials: false
       - name: Install gitleaks
         run: |
           curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar xz gitleaks
           sudo mv gitleaks /usr/local/bin/
       - name: Scan history
-        run: gitleaks git . --config .gitleaks.toml --redact --verbose --report-format sarif --report-path gitleaks.sarif
+        run: gitleaks git . --config .gitleaks.toml --redact --verbose --log-opts="--full-history HEAD" --report-format sarif --report-path gitleaks.sarif
       - name: Upload results to GitHub Security tab
         if: always()
         uses: github/codeql-action/upload-sarif@4bfa242aa49c5f7c6770b98670d354a7dfac05f8 # v3.39.1
@@ -55,6 +56,8 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -93,6 +96,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -120,6 +125,8 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
         continue-on-error: true       # requires the dependency graph to be enabled in repo settings
         with:
@@ -135,6 +142,8 @@ jobs:
       DJANGO_SECURE_SSL_REDIRECT: "False"   # test client uses plain HTTP
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -248,7 +257,26 @@ jobs:
         with:
           name: dast-report
           path: zap-out/
-  security-gate:
+
+
+  pipeline-audit:
+    name: Pipeline security (zizmor)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install zizmor
+        run: pip install "zizmor==1.28.0"
+      - name: Audit workflows and Dependabot config (gate - fail on medium+)
+        env:
+          GH_TOKEN: ${{ github.token }}     # lets zizmor check actions against known-vulnerable versions
+        run: zizmor --min-severity medium .github/
+
+  security-gate:  
     name: security-gate
     if: always()
     needs: [secrets-scan, sast, sca, tests]
