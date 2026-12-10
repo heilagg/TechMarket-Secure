@@ -2,3 +2,4 @@
 # The old SECRET_KEY was invalidated on rotation; it is no longer used anywhere.
 707ee8c0309c1da9679926207dd583ccaf1573ec:techmarket_project/settings.py:django-insecure-key-literal:9
 707ee8c0309c1da9679926207dd583ccaf1573ec:techmarket_project/settings.py:django-secret-key:9
+1cfce118775fbe7a402e8036312185f39fc91226:docs/RUNTIME_SECURITY.md:generic-api-key:85

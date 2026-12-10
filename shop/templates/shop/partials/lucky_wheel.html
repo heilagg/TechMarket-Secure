@@ -1,5 +1,6 @@
 <div class="wheel-overlay" data-wheel-modal>
     <section class="wheel-modal" aria-labelledby="wheel-title">
+        {% csrf_token %}
         <button class="modal-close" type="button" aria-label="Close reward wheel" data-wheel-dismiss>×</button>
         <p class="eyebrow">Welcome reward</p>
         <h2 id="wheel-title">Spin once for your TechMarket bonus</h2>

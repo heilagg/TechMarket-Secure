@@ -118,6 +118,50 @@ class OrderApiSecurityTests(TestCase):
         self.assertEqual(response.status_code, 400)
 
 
+class CatalogAndRedirectSecurityTests(TestCase):
+    def setUp(self):
+        brand = Brand.objects.create(name="RegressionBrand")
+        category = Category.objects.create(name="RegressionCategory")
+        self.phone = Phone.objects.create(
+            name="Regression Phone",
+            brand=brand,
+            category=category,
+            price="100.00",
+        )
+        self.user = User.objects.create_user(
+            username="redirect_test",
+            password=PASSWORD,
+        )
+
+    def test_malformed_catalog_filters_do_not_cause_server_errors(self):
+        for query in (
+            "?min_price=abc",
+            "?category=x",
+            "?brand=not-a-number",
+            "?max_price=NaN",
+        ):
+            with self.subTest(query=query):
+                response = self.client.get("/catalog/" + query)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn(self.phone, response.context["page_obj"].object_list)
+
+    def test_login_rejects_external_redirect(self):
+        response = self.client.post(
+            "/login/?next=https%3A%2F%2Fevil.example%2Fphish",
+            {"username": "redirect_test", "password": PASSWORD},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response["Location"], "/")
+
+    def test_login_allows_internal_redirect(self):
+        response = self.client.post(
+            "/login/?next=%2Fcatalog%2F",
+            {"username": "redirect_test", "password": PASSWORD},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response["Location"], "/catalog/")
+
+
 class SecretProvisioningTests(SimpleTestCase):
     """Secrets can come from NAME_FILE (file provisioning) or NAME (env provisioning)."""
 

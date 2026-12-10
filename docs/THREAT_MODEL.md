@@ -24,7 +24,7 @@ flowchart LR
     X["Attacker"]
   end
   subgraph Server["Trusted: application server"]
-    W["WAF / reverse proxy (planned)"]
+  W["Nginx + ModSecurity CRS WAF (blocking)"]
     A["Django + DRF app"]
     D[("SQLite database")]
   end
@@ -43,7 +43,7 @@ flowchart LR
 **Authentication**
 
 - Storefront: Django session cookie.
-- API: DRF token in the `Authorization` header.
+- Protected REST API: JWT Bearer authentication from `/api/token/` (access 15 min, refresh 1 day). `/api/auth/login/` is a separate rate-limited endpoint returning a rotating DRF token; protected API resources do not enable DRF `TokenAuthentication`. Fuzzing uses JWT for protected API tests and the custom login endpoint for throttling and token-rotation tests.
 
 ## 3. What we protect
 
@@ -76,15 +76,15 @@ Method: manual review of `settings.py`, `urls.py`, `shop/views.py`, `shop/models
 | T1 | Tampering | **Customer sets their own order status.** `status` is writable in `OrderSerializer`; `POST`/`PUT /api/orders/` with `"status": "delivered"` works | A3 | 3 | 3 | 9 High | Make `status` read-only; allow edits only for `pending` orders | Fixed (PR #3) |
 | T2 | Tampering | **Bad order data through the API.** Quantity 0 or a huge number, products that are out of stock, product changed after the order was placed | A3 | 3 | 2 | 6 Medium | Validate quantity (1 to 10) and stock; product cannot change | Fixed (PR #3) |
 | T3 | Tampering | **Overselling and half-finished orders.** Checkout creates orders item by item without a transaction and updates stock in Python, so parallel requests or an error in the middle break stock and orders | A3 | 2 | 3 | 6 Medium | `transaction.atomic`, row lock, `F()` updates, recheck stock | Fix proposed |
-| T4 | Tampering / DoS | **Invalid input crashes pages.** Negative cart quantity (`-5`) gives negative totals and an error at checkout; non-numeric `quantity`, `category`, `min_price` return HTTP 500 | A3, A6 | 3 | 2 | 6 Medium | Parse and clamp all numeric input | Fix proposed |
+| T4 | Tampering / DoS | **Invalid input crashes pages.** Malformed catalog filters previously caused HTTP 500; negative cart quantity remains a separate concern | A3, A6 | 3 | 2 | 6 Medium | Validate catalog IDs and decimal prices before filtering; validate cart quantities separately | Fixed in current PR for catalog filters; cart quantity follow-up remains |
 | T5 | Info disclosure / Spoofing | **Insecure core settings.** `DEBUG=True` shows stack traces and settings; `SECRET_KEY` is hardcoded in the repository (anyone with the code can forge sessions); `ALLOWED_HOSTS` is empty | A1, A5 | 3 | 3 | 9 High | Read from environment variables; rotate the old key | Fixed (PR #5): settings from environment, app refuses to start without a key, old key rotated; custom gitleaks rule blocks new hardcoded keys |
-| T6 | Spoofing | **Open redirect.** After login and add-to-cart the `next` parameter is used without checking, so `?next=https://evil.example` sends users to a fake site (phishing) | A1 | 3 | 2 | 6 Medium | Allow only same-host redirects | Fix proposed |
-| T7 | Spoofing | **Password guessing.** No attempt limit on the web login or the API login | A1 | 3 | 2 | 6 Medium | 5/min limit on API login (proposed); rate limit at WAF; consider account lockout for web login | Partly proposed |
+| T6 | Spoofing | **Open redirect.** An external `next` URL can redirect customers to a phishing site | A1 | 3 | 2 | 6 Medium | Login redirect uses Django `url_has_allowed_host_and_scheme`; add-to-cart redirect still needs validation | Partly fixed in current PR; login regression tests and fuzz S6 passed; add-to-cart redirect remains open |
+| T7 | Spoofing | **Password guessing.** Automated attempts may target web or API login endpoints | A1 | 3 | 2 | 6 Medium | API login uses LoginRateThrottle with 5/min; fuzz S7 confirmed HTTP 429. Web login needs separate review | Partly fixed; API login throttle verified |
 | T8 | Spoofing | **Stolen token works forever.** API tokens never expire, are the same for every login and are stored in plaintext | A1 | 2 | 3 | 6 Medium | 24 h expiry, new token on each login | Fixed (PR #2): JWT, access 15 min, refresh 1 day; old tokens rejected (CI test) |
 | T9 | Info disclosure | **Cookies and tokens sent over plain HTTP.** No HTTPS redirect, HSTS or Secure cookie flags | A1 | 2 | 3 | 6 Medium | Enable the HTTPS settings; TLS at the edge | Fixed in settings (PR #5): HTTPS redirect, HSTS, Secure cookies when `DEBUG` is off, checked by `manage.py check --deploy` in CI; TLS at the edge at endterm |
-| T10 | Elevation | **Admin panel guessable and public** at `/admin/` | A4 | 2 | 3 | 6 Medium | Restrict by IP or VPN at the WAF; strong staff passwords | Planned |
-| T11 | DoS | **Request floods.** No throttling on the API or search | A6 | 3 | 2 | 6 Medium | DRF throttling now; WAF rate limits later | Fix proposed |
-| T12 | Tampering | **CORS allows every origin with credentials.** Real impact is limited because Django's default `SameSite=Lax` cookie is not sent on cross-site `fetch`, but the setting is unsafe and breaks if cookie settings change | A2 | 2 | 2 | 4 Medium | Origin allowlist | Fixed (PR #5): `CORS_ALLOWED_ORIGINS` allowlist; custom Semgrep rule blocks `CORS_ALLOW_ALL_ORIGINS = True` |
+| T10 | Elevation | **Admin login is publicly reachable** at `/admin/`, increasing exposure to targeted guessing | A4 | 2 | 3 | 6 Medium | Restrict by IP, VPN or WAF/network policy; require strong staff authentication | Open warning; fuzz S11 reports HTTP 200, not an authentication bypass |
+| T11 | DoS | **Request floods.** High request volume can affect API or search availability | A6 | 3 | 2 | 6 Medium | DRF anonymous/user throttles and 5/min API login throttle; fuzz S7 confirmed HTTP 429 | Partly fixed; broader flood protection requires review |
+| T12 | Tampering | **CORS allows untrusted origins to access cross-origin resources** | A2 | 2 | 2 | 4 Medium | Explicit origin allowlist and restricted WAF 403 CORS headers | Fixed (PR #5 and PR #36); ZAP [10098] and fuzz S10 passed |
 | T13 | Tampering | **Promo and totals are not enforced.** Delivery fee and discount are only shown, never saved on the order; a coupon is never used up, so it can be reused | A3 | 2 | 2 | 4 Medium | Store price, total and applied promo on `Order`; invalidate coupon after use | Open (needs model change) |
 | T14 | Repudiation | **Customers can delete shipped orders** through the API, and there is no audit log of order or admin changes | A3 | 2 | 2 | 4 Medium | Delete only `pending` orders; add audit logging | Fix proposed (delete); logging planned |
 | T15 | Tampering | **Other gaps.** API orders do not reduce stock (web checkout does); logout works on GET; `dismiss_lucky_wheel` has no login check; coupon codes use non-secure `random` | A3 | 1 | 2 | 2 Low | Align API and web, POST-only logout, `SystemRandom` | Partly proposed |
@@ -104,6 +104,24 @@ Method: review of the GitHub repository, the developer setup and the GitHub Acti
 
 **Not reviewed (files were not available):** `shop/forms.py`, templates, `shop/admin.py`, static JavaScript. These may hide cross-site scripting, unsafe profile fields or user enumeration at registration.
 
+## 5.2 Runtime and offensive validation evidence
+
+| Validation | Observed result |
+|---|---|
+| WAF configuration | Running container reported `MODSEC_RULE_ENGINE=On`. |
+| WAF XSS probe | Test XSS query returned HTTP 403. |
+| OWASP ZAP baseline | 35 URLs; 60 PASS, 0 FAIL, 8 WARN. |
+| Custom fuzzing | 11 PASS, 0 FAIL, 1 WARN, 0 SKIP. |
+| Django regression suite | 24 tests passed on the current feature branch. |
+| CSRF cookie | `Set-Cookie` included `HttpOnly`; ZAP check [10010] passed. |
+| Remaining fuzz warning | S11: `/admin/login/` is reachable. This does not demonstrate an authentication bypass. |
+
+Fuzzing used a dedicated local test account and JWT authentication for protected API requests. The JSON report is saved at `reports/security.json`.
+
+## 5.3 Remaining DAST observations
+
+The latest local ZAP scan reported eight WARN categories and no FAIL findings. These include potential XSS in HTML attributes, missing CSP, Permissions Policy, SRI and COEP headers, cacheability, authentication and session-management observations. They require manual triage; scanner warnings are not automatically confirmed vulnerabilities.
+
 ## 6. What is already safe
 
 | Area | Why |
@@ -118,20 +136,54 @@ Method: review of the GitHub repository, the developer setup and the GitHub Acti
 
 Fix first: **T1, T5**, then T3, T4, T6, T7, T8.
 
-## 8. How the findings will be confirmed
+## 8. How findings are confirmed
 
-Findings come from reading the code. They are not yet confirmed by running the application, and the proposed fixes have not been run yet. Planned manual tests:
+The following checks were executed against the local Docker deployment and Django test environment.
 
-| Test | Confirms |
+| Test | Result | Threat |
+|---|---|---|
+| Customer submits `status=delivered` | PASS; resulting order status remains `pending` | T1 |
+| Invalid order quantities | PASS; invalid values rejected | T2 |
+| API without authentication | PASS; HTTP 401 | Authentication |
+| Six malformed requests | PASS; no HTTP 5xx | T4 |
+| Debug information probe | PASS; generic 404 | T5 |
+| External login redirect | PASS; redirected to `/` | T6 |
+| Internal login redirect | PASS; `/catalog/` allowed | T6 |
+| Repeated failed login attempts | PASS; HTTP 429 | T7 |
+| Token rotation | PASS; new token on login | T8 |
+| Security headers | PASS | T9 |
+| Foreign CORS origin | PASS; rejected | T12 |
+| Admin login reachability | WARN; HTTP 200 | T10 |
+| Server version disclosure | PASS; no version exposed | Information disclosure |
+
+**Automated evidence**
+
+- Django regression suite: 24 tests passed.
+- Custom fuzzing: 11 PASS, 0 FAIL, 1 WARN, 0 SKIP.
+- WAF: `MODSEC_RULE_ENGINE=On`; test XSS request returned HTTP 403.
+- CSRF cookie: `HttpOnly` confirmed.
+- Previous local ZAP baseline: 35 URLs, 60 PASS, 0 FAIL, 8 WARN.
+
+The fuzzing report is saved in `reports/security.json`. Protected API tests use JWT Bearer authentication.
+
+**Remaining validation**
+
+| Test | Status |
 |---|---|
-| `POST /api/orders/` with `"status": "delivered"` | T1 |
-| Order quantity 0, 100000, or an out-of-stock product | T2 |
-| Two parallel checkouts for the last item in stock | T3 |
-| `quantity=-5`, `quantity=abc`, `min_price=abc` | T4 |
-| Login with `?next=https://evil.example` | T6 |
-| 20 wrong passwords in one minute | T7 |
-| Use an old token after logging in again | T8 |
+| Add-to-cart external redirect validation | Pending |
+| Negative cart quantity and checkout validation | Pending |
+| Concurrent checkout / last-stock-item test | Pending |
+| Admin network access restriction | Pending |
 
 ## 9. Next steps (endterm)
 
-WAF in front of the app, DAST and fuzzing, container isolation, runtime monitoring and logging. Design notes and starter files are in `Dockerfile` and `docker-compose.yml`.
+WAF, DAST baseline, fuzzing, container hardening configuration, runtime logging and incident-response documentation are implemented. Remaining work:
+
+1. Validate the add-to-cart `next` redirect.
+2. Review and restrict `/admin/` network exposure.
+3. Test negative cart quantities and concurrent checkout.
+4. Expand audit coverage for sensitive order and admin changes.
+5. Triage the remaining ZAP warnings.
+6. Verify effective runtime container isolation settings.
+7. Complete incident-response team contacts and escalation ownership.
+8. Merge the current security-fix PR after required CI checks and code-owner review.
