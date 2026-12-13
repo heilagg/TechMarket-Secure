@@ -55,13 +55,13 @@ services:
     command:
       - run
       - --server.http.listen-addr=0.0.0.0:12345
-      - --storage.path=/var/lib/alloy/data
+      - --storage.path=/alloy-data
       - --disable-reporting
       - /etc/alloy/config.alloy
     volumes:
       - ./monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
-      - alloy_data:/var/lib/alloy/data
+      - alloy_storage:/alloy-data
     depends_on: [loki]
     networks: [monitoring]
     mem_limit: 256m
@@ -145,7 +145,7 @@ networks:
 
 volumes:
   loki_data: {}
-  alloy_data: {}
+  alloy_storage: {}
   prometheus_data: {}
   alertmanager_data: {}
   grafana_data: {}
