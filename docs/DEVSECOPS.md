@@ -104,6 +104,7 @@ The image runs as a non-root user (uid 10001) with `DEBUG=False`; static files a
 |---|---|---|---|
 | 2026-10 | Django `SECRET_KEY` | Hardcoded in `settings.py` since the initial commit (found by custom gitleaks rule) | Moved to env var, new key generated, old key invalidated; fingerprint added to `.gitleaksignore` |
 | 2026-12 | CI age key (`SOPS_AGE_KEY`) and `secrets/*.enc.env` | Moving SOPS from the Lab 10 branch to `main`; the previous CI private key was not available | New personal and CI age keys, fresh secret values generated, files re-encrypted (`sops updatekeys`), Actions secret replaced |
+| 2026-12-13 | Telegram bot token (`TELEGRAM_BOT_TOKEN`), Grafana admin password | New secrets for monitoring alerts | Token from @BotFather, stored only in `secrets/monitoring.enc.env` (SOPS, developers only) and as GitHub Actions secrets; Grafana password generated randomly; rotation steps in `docs/MONITORING.md` |
 
 ## 5. Handling a finding
 
