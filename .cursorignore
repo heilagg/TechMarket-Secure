@@ -1,0 +1,13 @@
+# Files that AI tools must not index or read
+.env
+.env.*
+!.env.example
+secrets/
+infra/.env
+infra/vault/.env
+*.pem
+*.key
+*.age
+db.sqlite3
+logs/
+reports/

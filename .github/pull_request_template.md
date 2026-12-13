@@ -12,6 +12,7 @@
 - [ ] New dependencies are pinned in `requirements.txt` and pass `pip-audit`
 - [ ] Tests added/updated for the change (incl. negative / abuse cases)
 - [ ] `pre-commit run --all-files` passes locally
+- [ ] If an AI agent wrote part of this change: I read every line, it did not touch secrets or security controls, and any new dependency was checked (name, version, `pip-audit`)
 
 ## Reviewer checklist
 - [ ] CI `security-gate` is green; any new SAST finding is fixed or justified below

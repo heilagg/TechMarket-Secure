@@ -8,7 +8,7 @@ TechMarket is a Django and Django REST Framework store. Users can browse phones 
 
 ## Tech stack
 
-Backend: Django 5.2, Django REST Framework. Frontend: Django Templates, HTML, CSS. Database: SQLite (development). Authentication: Argon2id password hashing, JWT (SimpleJWT), role-based authorization. Identity provider (planned for endterm): Keycloak over OpenID Connect. Security tooling: gitleaks, Bandit, Semgrep, pip-audit, Dependabot, GitHub Actions.
+Backend: Django 5.2, Django REST Framework. Frontend: Django Templates, HTML, CSS. Database: SQLite (development). Authentication: Argon2id password hashing, JWT (SimpleJWT), role-based authorization. Identity provider: Keycloak over OpenID Connect (bearer tokens verified by the API). Security tooling: gitleaks, Bandit, Semgrep, pip-audit, Dependabot, GitHub Actions.
 
 ## Team and roles
 
@@ -18,7 +18,7 @@ Karatayeva Ayazhan (@sunriseparalellum) - DevSecOps and Automation: local securi
 
 Bolegenova Ayaulym (@ayekaa06) - Offensive Validation and Runtime: architecture, threat model (STRIDE), vulnerability validation, runtime defense (endterm).
 
-## Security features (midterm)
+## Security features
 
 Passwords hashed with Argon2id. JWT access and refresh tokens with short lifetimes (access 15 minutes, refresh 1 day). Role-based authorization enforced on the server (admin-only endpoints). Secrets kept out of code and loaded from environment variables. Hardened settings: DEBUG off by default, CORS allow-list, HTTPS redirect, secure cookies. DevSecOps pipeline: secret scanning, SAST, SCA, security tests, and required review on a protected main branch.
 
@@ -28,4 +28,4 @@ Create and activate a Python virtual environment, then run pip install -r requir
 
 ## Documentation
 
-Threat model: docs/THREAT_MODEL.md. DevSecOps and developer guide: docs/DEVSECOPS.md. Secrets management (SOPS + age, HashiCorp Vault): docs/SECRETS.md.
+Threat model: docs/THREAT_MODEL.md. AI agent security: docs/AI_SECURITY.md. Identity (Keycloak): docs/IDENTITY.md. Runtime, WAF and monitoring dashboard: docs/RUNTIME_SECURITY.md. Incident response: docs/INCIDENT_RESPONSE.md. DevSecOps and developer guide: docs/DEVSECOPS.md. Secrets management (SOPS + age, HashiCorp Vault): docs/SECRETS.md.

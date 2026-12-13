@@ -19,11 +19,11 @@ An alert from `scripts/log_alerts.py` is a signal to investigate. It becomes an 
 
 | Role | Who | Responsibility |
 |---|---|---|
-| Incident lead | Student 3 | triage, decisions, communication |
-| Application owner | Student 1 | code fixes, accounts and tokens |
-| Pipeline owner | Student 2 | rebuild and redeploy, scanning results |
+| Incident lead | Bolegenova Ayaulym (@ayekaa06), Student 3 | triage, decisions, communication |
+| Application owner | Amirzhan Malika (@heilagg), Student 1 | code fixes, accounts and tokens |
+| Pipeline owner | Karatayeva Ayazhan (@sunriseparalellum), Student 2 | rebuild and redeploy, scanning results |
 
-Fill in names and contact channels for the team before the final presentation.
+**Contact channel:** open a GitHub issue with the form *Security incident* (label `incident`) and mention all three people with `@`. GitHub notifies them by e-mail and in the app. SEV1: the lead also calls the other two directly. **Escalation:** if the lead does not answer within 30 minutes, the application owner becomes lead; after another 30 minutes, the pipeline owner.
 
 ## 4. Process
 
