@@ -28,3 +28,6 @@ infra/vault/approle/
 infra/vault/rendered/
 # security logs (runtime, not committed)
 logs/*.log
+
+# monitoring: plaintext Docker secrets rendered from secrets/monitoring.enc.env
+monitoring/secrets/

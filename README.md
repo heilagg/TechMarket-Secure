@@ -28,4 +28,4 @@ Create and activate a Python virtual environment, then run pip install -r requir
 
 ## Documentation
 
-Threat model: docs/THREAT_MODEL.md. AI agent security: docs/AI_SECURITY.md. Identity (Keycloak): docs/IDENTITY.md. Runtime, WAF and monitoring dashboard: docs/RUNTIME_SECURITY.md. Incident response: docs/INCIDENT_RESPONSE.md. DevSecOps and developer guide: docs/DEVSECOPS.md. Secrets management (SOPS + age, HashiCorp Vault): docs/SECRETS.md.
+Threat model: docs/THREAT_MODEL.md. AI agent security: docs/AI_SECURITY.md. Identity (Keycloak): docs/IDENTITY.md. Runtime and WAF: docs/RUNTIME_SECURITY.md. Monitoring and Telegram alerting: docs/MONITORING.md. Network architecture (zones, flows, exposed ports): docs/NETWORK_ARCHITECTURE.md. Incident response: docs/INCIDENT_RESPONSE.md. DevSecOps and developer guide: docs/DEVSECOPS.md. Secrets management (SOPS + age, HashiCorp Vault): docs/SECRETS.md.

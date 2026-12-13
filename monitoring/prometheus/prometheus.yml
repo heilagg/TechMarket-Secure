@@ -1,0 +1,44 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # Health of the monitoring stack itself: if it is down, we are blind.
+  - job_name: monitoring-stack
+    static_configs:
+      - targets: ["alertmanager:9093", "loki:3100", "blackbox:9115", "alloy:12345"]
+
+  # Synthetic checks of the shop through the WAF (the only public entry point).
+  - job_name: blackbox-shop
+    metrics_path: /probe
+    params:
+      module: [http_techmarket]
+    static_configs:
+      - targets: ["http://waf:8080/"]
+    relabel_configs: &blackbox_relabel
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115
+
+  - job_name: blackbox-auth
+    metrics_path: /probe
+    params:
+      module: [http_auth_enforced]
+    static_configs:
+      - targets: ["http://waf:8080/api/orders/"]
+    relabel_configs: *blackbox_relabel

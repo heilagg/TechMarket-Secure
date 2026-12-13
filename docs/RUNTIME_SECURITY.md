@@ -82,7 +82,7 @@ docker compose --profile dast run --rm zap        # through the WAF
 
 Reports go to `reports/` (HTML and JSON).
 
-**Pipeline use (for the CI owner):** start the app with test data, run `security_tests.py`, fail the job on exit code 1, upload `reports/` as an artifact. Example job (the ZAP baseline is already a CI job; this one adds the attack suite):
+**Pipeline use:** done - the `dast` job in `.github/workflows/security.yml` runs ZAP baseline and `security_tests.py` on every PR, and `dast-full.yml` runs a weekly ZAP full scan through the WAF. The original draft is kept below for reference:
 
 ```yaml
 dast:
@@ -131,20 +131,16 @@ docker compose logs --no-color web waf | python scripts/log_alerts.py
 
 Exit code 1 when an alert fires, so it can run from cron or a scheduled workflow and open an incident issue.
 
-### Dashboard (Grafana + Loki)
+### Monitoring stack and alerts
 
-`monitoring/` runs Promtail (collects the `web` and `waf` container logs), Loki (stores 7 days) and Grafana with the provisioned dashboard **TechMarket Security**:
+The same JSON logs are collected continuously by the monitoring stack in `docker-compose.monitoring.yml`: Alloy → Loki (security alert rules), Prometheus + Blackbox (availability), Alertmanager → Telegram group, Grafana with two dashboards: **TechMarket Security** (audit events, logins, Keycloak events, live audit log) and **TechMarket - Alerts & Availability** (probes, WAF matches, 5xx, firing alerts).
 
 ```bash
-cp .env.example .env                      # set GRAFANA_ADMIN_PASSWORD, DJANGO_SECRET_KEY
-docker compose up -d                      # app + WAF
-cd monitoring && docker compose --env-file ../.env up -d
-# http://localhost:3000  (admin / GRAFANA_ADMIN_PASSWORD)
+docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
+# http://localhost:3000  (admin / password from secrets/monitoring.enc.env)
 ```
 
-Panels: requests, successful and failed logins, denied requests (401/403/429), 5xx errors, WAF blocks, requests per minute by status, security events per minute, top source IPs of failed logins, and the live audit log. Grafana listens on localhost only, anonymous access and sign-up are off, Loki is not published.
-
-Accepted risk: Promtail mounts the Docker socket read-only to discover containers. Anyone who controls the Promtail container can read all container logs. It runs with `no-new-privileges`, has no published port and is on its own network. For a real production system, replace it with the Docker logging driver for Loki or a log agent on the host.
+Alert catalogue, secrets, demo steps and the accepted Docker-socket risk: [MONITORING.md](MONITORING.md). Network zones: [NETWORK_ARCHITECTURE.md](NETWORK_ARCHITECTURE.md).
 
 `scripts/log_alerts.py` stays as a scheduled check that exits with code 1 when an alert fires.
 

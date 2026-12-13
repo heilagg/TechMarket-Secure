@@ -1,0 +1,42 @@
+groups:
+  - name: techmarket-availability
+    rules:
+      - alert: TechMarketDown
+        expr: probe_success{job="blackbox-shop"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          category: availability
+        annotations:
+          summary: "TechMarket is not reachable through the WAF ({{ $labels.instance }})"
+          runbook: "docker compose ps; docker compose logs --tail=100 waf web"
+
+      - alert: AuthenticationNotEnforced
+        expr: probe_success{job="blackbox-auth"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          category: auth
+        annotations:
+          summary: "/api/orders/ did not answer 401/403 to an anonymous request - authentication may be broken"
+          runbook: "SEV1 candidate: check the last deployment, roll back, see docs/INCIDENT_RESPONSE.md"
+
+      - alert: TechMarketSlow
+        expr: probe_duration_seconds{job="blackbox-shop"} > 2
+        for: 5m
+        labels:
+          severity: medium
+          category: availability
+        annotations:
+          summary: "Shop responds in {{ $value | humanize }}s through the WAF (over 2s for 5 min)"
+          runbook: "Check CPU/memory limits and WAF logs for a flood"
+
+      - alert: MonitoringComponentDown
+        expr: up{job="monitoring-stack"} == 0
+        for: 2m
+        labels:
+          severity: high
+          category: monitoring
+        annotations:
+          summary: "Monitoring component {{ $labels.instance }} is down - alerts may be missed"
+          runbook: "docker compose -f docker-compose.yml -f docker-compose.monitoring.yml ps"

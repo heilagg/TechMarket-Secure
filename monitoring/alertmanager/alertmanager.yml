@@ -1,0 +1,33 @@
+# Alertmanager: one place that receives alerts from Prometheus (availability) and the
+# Loki ruler (security events in logs), groups them and sends them to Telegram.
+global:
+  resolve_timeout: 5m
+
+templates:
+  - /etc/alertmanager/templates/*.tmpl
+
+route:
+  receiver: telegram
+  group_by: [alertname, ip, transaction_client_ip]
+  group_wait: 10s          # first message 10 s after the alert fires
+  group_interval: 2m
+  repeat_interval: 1h      # remind every hour while it is still firing
+  routes:
+    - matchers: [severity="critical"]
+      receiver: telegram
+      repeat_interval: 15m
+
+inhibit_rules:
+  # If the shop is down, do not spam with the alerts that it causes.
+  - source_matchers: [alertname="TechMarketDown"]
+    target_matchers: [alertname=~"TechMarketSlow|ServerErrorBurst"]
+
+receivers:
+  - name: telegram
+    telegram_configs:
+      - bot_token_file: /run/secrets/telegram_bot_token   # Docker secret, never in Git
+        chat_id: -5237702398                           # REPLACE with your group chat id (see docs/MONITORING.md)
+        parse_mode: HTML
+        send_resolved: true
+        disable_notifications: false
+        message: '{{ template "techmarket.telegram" . }}'

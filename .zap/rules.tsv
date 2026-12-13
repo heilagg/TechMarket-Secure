@@ -1,0 +1,22 @@
+# OWASP ZAP rule config for TechMarket (used by CI baseline scan and the weekly full scan).
+# Format: <rule id><TAB><FAIL|WARN|IGNORE><TAB>(name). FAIL breaks the build, everything else is a warning.
+# Change this file only through a pull request reviewed by the pipeline owner (CODEOWNERS).
+10020	FAIL	(Missing anti-clickjacking header)
+10021	FAIL	(X-Content-Type-Options header missing)
+10011	FAIL	(Cookie without Secure flag)
+10054	FAIL	(Cookie without SameSite attribute)
+10023	FAIL	(Debug error messages)
+90022	FAIL	(Application error disclosure)
+10098	FAIL	(Cross-domain misconfiguration / CORS)
+40012	FAIL	(Cross Site Scripting (Reflected))
+40014	FAIL	(Cross Site Scripting (Persistent))
+40018	FAIL	(SQL Injection)
+40024	FAIL	(SQL Injection - SQLite)
+90020	FAIL	(Remote OS Command Injection)
+90019	FAIL	(Server Side Code Injection)
+6	FAIL	(Path Traversal)
+7	FAIL	(Remote File Inclusion)
+40003	FAIL	(CRLF Injection)
+40009	FAIL	(Server Side Include)
+90023	FAIL	(XML External Entity Attack)
+20019	FAIL	(External Redirect)

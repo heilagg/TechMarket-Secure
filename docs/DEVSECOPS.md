@@ -15,7 +15,7 @@ flowchart LR
   F --> G["Squash-merge to main<br/>(ruleset protect-main)"]
   G --> H["Build image + SBOM<br/>(Trivy)"]
   H --> I["Runtime: WAF, hardened container,<br/>Vault secrets, Keycloak"]
-  I --> J["Monitoring: Loki + Grafana,<br/>log_alerts, incident issue"]
+  I --> J["Monitoring: Alloy, Loki, Prometheus,<br/>Alertmanager → Telegram, Grafana;<br/>incident issue"]
   J -. "findings" .-> A
 ```
 
@@ -76,7 +76,10 @@ The image runs as a non-root user (uid 10001) with `DEBUG=False`; static files a
 | Container | hadolint | CI | any Dockerfile warning or error |
 | Container | Trivy config + Trivy image | CI | HIGH/CRITICAL misconfiguration, or a HIGH/CRITICAL CVE that has a fix |
 | Container | Trivy SBOM (CycloneDX) | CI | never (report only) |
-| DAST | OWASP ZAP baseline against the running image | CI | an alert marked FAIL (clickjacking, nosniff, cookie Secure/SameSite, debug errors, error disclosure, CORS) |
+| DAST | OWASP ZAP baseline against the running image (rules in `.zap/rules.tsv`) | CI, every PR | an alert marked FAIL (clickjacking, nosniff, cookie Secure/SameSite, debug errors, error disclosure, CORS) |
+| DAST | `scripts/security_tests.py` attack suite (mass assignment, invalid quantities, fuzzing, open redirect, brute force, CORS, debug pages, headers, token rotation) with a throw-away test user | CI, every PR | any FAIL |
+| DAST | OWASP ZAP **full active scan** of WAF → app started with docker compose (`dast-full.yml`) | weekly + manual | an injection-class alert marked FAIL (XSS, SQLi, command and code injection, path traversal, RFI, XXE, external redirect) |
+| Alerting | `notify-telegram` job + weekly DAST report | CI | sends the failed jobs and the run link to the team Telegram chat |
 | AI agent | `scripts/ai_guard.py --self-test`: agent config and deny rules intact, no prompt-injection text or hidden Unicode in the repo, demo payloads still detected | CI | a missing file, a removed deny rule, injection text, or a payload that is no longer detected |
 | Pipeline | zizmor (workflows + Dependabot config) | CI | any medium+ finding |
 | Secrets in Git | `secrets-provisioning`: plaintext check, SOPS decrypt + deploy check, CI key must not open `infra.enc.env` | CI | a plaintext value, a failed decrypt, or too-broad CI access |
@@ -86,7 +89,8 @@ The image runs as a non-root user (uid 10001) with `DEBUG=False`; static files a
 
 * **Security tab → Code scanning:** gitleaks, Bandit, Semgrep, Trivy (SARIF).
 * **Run page → job summary:** pip-audit results, ZAP report summary.
-* **Run page → Artifacts:** `sast-reports`, `sca-report`, `container-reports` (Trivy SARIF + `sbom.cdx.json`), `dast-report` (`zap-report.html`).
+* **Run page → Artifacts:** `sast-reports`, `sca-report`, `container-reports` (Trivy SARIF + `sbom.cdx.json`), `dast-report` (`zap-report.html`, `security-tests.json`, `app.log`), `dast-full-report` (weekly full scan).
+* **Telegram:** failed pipeline runs and the weekly DAST result (see [MONITORING.md](MONITORING.md)).
 
 ## 4. Secrets management
 
@@ -100,6 +104,7 @@ The image runs as a non-root user (uid 10001) with `DEBUG=False`; static files a
 |---|---|---|---|
 | 2026-10 | Django `SECRET_KEY` | Hardcoded in `settings.py` since the initial commit (found by custom gitleaks rule) | Moved to env var, new key generated, old key invalidated; fingerprint added to `.gitleaksignore` |
 | 2026-12 | CI age key (`SOPS_AGE_KEY`) and `secrets/*.enc.env` | Moving SOPS from the Lab 10 branch to `main`; the previous CI private key was not available | New personal and CI age keys, fresh secret values generated, files re-encrypted (`sops updatekeys`), Actions secret replaced |
+| 2026-12-13 | Telegram bot token (`TELEGRAM_BOT_TOKEN`), Grafana admin password | New secrets for monitoring alerts | Token from @BotFather, stored only in `secrets/monitoring.enc.env` (SOPS, developers only) and as GitHub Actions secrets; Grafana password generated randomly; rotation steps in `docs/MONITORING.md` |
 
 ## 5. Handling a finding
 
@@ -136,4 +141,4 @@ The image runs as a non-root user (uid 10001) with `DEBUG=False`; static files a
 | Review | Every agent change goes through the same PR, gates and code-owner review as human code; the PR author states what the agent did | PR template, CODEOWNERS |
 | Detection | Injection text and hidden Unicode in the repo, removed deny rules | `scripts/ai_guard.py`, CI job `ai-guard` |
 
-Details, threats and the attack demo: [AI_SECURITY.md](AI_SECURITY.md). Identity: [IDENTITY.md](IDENTITY.md). Monitoring: [RUNTIME_SECURITY.md](RUNTIME_SECURITY.md).
+Details, threats and the attack demo: [AI_SECURITY.md](AI_SECURITY.md). Identity: [IDENTITY.md](IDENTITY.md). Monitoring and alerting: [MONITORING.md](MONITORING.md). Network: [NETWORK_ARCHITECTURE.md](NETWORK_ARCHITECTURE.md).

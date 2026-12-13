@@ -27,6 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0              # scan the full git history, not only the last commit
       - name: Install gitleaks
         run: |
@@ -55,6 +56,8 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -93,6 +96,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -120,6 +125,8 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
         continue-on-error: true       # requires the dependency graph to be enabled in repo settings
         with:
@@ -135,6 +142,8 @@ jobs:
       DJANGO_SECURE_SSL_REDIRECT: "False"   # test client uses plain HTTP
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -201,10 +210,11 @@ jobs:
             trivy-image.sarif
             sbom.cdx.json
   dast:
-      name: DAST (OWASP ZAP baseline)
-      needs: container
-      runs-on: ubuntu-latest
-      steps:
+    name: DAST (ZAP baseline + attack tests)
+    needs: container
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -218,36 +228,58 @@ jobs:
             -e DJANGO_SECRET_KEY="$key" -e DJANGO_DEBUG=False \
             -e DJANGO_HTTPS=False -e DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1 \
             techmarket:ci sh -c "python manage.py migrate --noinput && python manage.py seed_demo && exec gunicorn techmarket_project.wsgi:application -b 0.0.0.0:8000 --access-logfile -"
-          for i in $(seq 1 30); do curl -fsS -o /dev/null http://localhost:8000/ && break; sleep 2; done
+          for _ in $(seq 1 30); do curl -fsS -o /dev/null http://localhost:8000/ && break; sleep 2; done
           curl -fsS -o /dev/null http://localhost:8000/
-      - name: ZAP baseline scan (gate - rules marked FAIL below)
+      - name: Create a throw-away test buyer (random password, masked, lives only in this runner)
+        run: |
+          pw=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
+          echo "::add-mask::$pw"
+          echo "DAST_PASSWORD=$pw" >> "$GITHUB_ENV"
+          docker exec -e DAST_PASSWORD="$pw" app python manage.py shell -c \
+            "import os; from django.contrib.auth.models import User; User.objects.create_user('dast_buyer', password=os.environ['DAST_PASSWORD'])"
+      - name: ZAP baseline scan (gate - FAIL rules in .zap/rules.tsv)
         run: |
           mkdir -p zap-out
-          # FAIL = these alerts break the build; all other alerts stay WARN
-          printf '%s\t%s\t%s\n' \
-            10020 FAIL "(Missing anti-clickjacking header)" \
-            10021 FAIL "(X-Content-Type-Options header missing)" \
-            10011 FAIL "(Cookie without Secure flag)" \
-            10054 FAIL "(Cookie without SameSite attribute)" \
-            10023 FAIL "(Debug error messages)" \
-            90022 FAIL "(Application error disclosure)" \
-            10098 FAIL "(Cross-domain misconfiguration / CORS)" \
-            > zap-out/rules.tsv
+          cp .zap/rules.tsv zap-out/rules.tsv
           chmod -R a+rwX zap-out
           docker run --rm --network host -v "$PWD/zap-out:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
             zap-baseline.py -t http://localhost:8000 -c rules.tsv -I \
             -r zap-report.html -J zap-report.json -w zap-report.md
+      - name: Attack tests - scripts/security_tests.py (gate - any FAIL)
+        if: always() && env.DAST_PASSWORD != ''
+        run: |
+          mkdir -p reports
+          python3 scripts/security_tests.py --base http://localhost:8000 \
+            --user dast_buyer --password "$DAST_PASSWORD" --phone-id 1 \
+            --report reports/security-tests.json
       - name: Summary on the job page
         if: always()
-        run: cat zap-out/zap-report.md >> "$GITHUB_STEP_SUMMARY" || true
-      - name: App logs (only when something failed)
-        if: failure()
-        run: docker logs app 2>&1 | tail -100
+        run: |
+          cat zap-out/zap-report.md >> "$GITHUB_STEP_SUMMARY" || true
+          if [ -s reports/security-tests.json ]; then
+            python3 - >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          import json
+          r = json.load(open('reports/security-tests.json'))
+          print('\n### Attack tests (scripts/security_tests.py)\n')
+          print('| ID | Threat | Test | Severity | Result |')
+          print('|---|---|---|---|---|')
+          for t in r['results']:
+              print(f"| {t['id']} | {t['threat']} | {t['title']} | {t['severity']} | {t['result']} |")
+          EOF
+          fi
+      - name: App logs and log-based alerts (what monitoring would have seen)
+        if: always()
+        run: |
+          docker logs app > reports/app.log 2>&1 || true
+          python3 scripts/log_alerts.py reports/app.log || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: dast-report
-          path: zap-out/
+          path: |
+            zap-out/
+            reports/
+
   ai-guard:
     name: AI agent guard (rules + prompt-injection scan)
     runs-on: ubuntu-latest
@@ -269,16 +301,47 @@ jobs:
     steps:
       - name: All security gates must pass
         env:
-          RESULTS: >-
-            secrets-scan=${{ needs.secrets-scan.result }}
-            sast=${{ needs.sast.result }}
-            sca=${{ needs.sca.result }}
-            tests=${{ needs.tests.result }}
-            container=${{ needs.container.result }}
-            dast=${{ needs.dast.result }}
-            ai-guard=${{ needs.ai-guard.result }}
+          RESULTS: ${{ toJSON(needs) }}
         run: |
-          echo "$RESULTS"
-          for r in $RESULTS; do
-            [ "${r#*=}" = success ] || { echo "Gate failed: $r"; exit 1; }
-          done
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key)=\(.value.result)"'
+          bad=$(echo "$RESULTS" | jq -r '[to_entries[] | select(.value.result != "success") | .key] | join(", ")')
+          if [ -n "$bad" ]; then echo "::error::security gate failed: $bad"; exit 1; fi
+
+  notify-telegram:
+    name: Telegram alert on pipeline failure
+    if: always() && contains(needs.*.result, 'failure')
+    needs: [secrets-scan, sast, sca, tests, container, dast, ai-guard]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send message to the team chat
+        env:
+          # All untrusted values go through env, never straight into the script (no injection).
+          TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TG_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RESULTS: ${{ toJSON(needs) }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          ACTOR: ${{ github.actor }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          # strip spaces / newlines that sneak in when secrets are pasted
+          TG_TOKEN=$(printf '%s' "$TG_TOKEN" | tr -d '[:space:]')
+          TG_CHAT=$(printf '%s' "$TG_CHAT" | tr -d '[:space:]')
+          if [ -z "$TG_TOKEN" ] || [ -z "$TG_CHAT" ]; then
+            echo "::warning::TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID not available (fork PR or not configured), skipping"
+            exit 0
+          fi
+          failed=$(echo "$RESULTS" | jq -r '[to_entries[] | select(.value.result == "failure") | .key] | join(", ")')
+          text=$(printf '🔴 TechMarket pipeline FAILED\nFailed jobs: %s\nRepo: %s\nRef: %s (%s)\nCommit: %.7s by %s\nRun: %s' \
+            "$failed" "$REPO" "$REF" "$EVENT" "$SHA" "$ACTOR" "$RUN_URL")
+          # Telegram's answer never contains the token; print its error description if it refuses
+          resp=$(curl -sS -X POST "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TG_CHAT}" \
+            --data-urlencode "text=${text}" \
+            --data-urlencode "disable_web_page_preview=true")
+          if [ "$(echo "$resp" | jq -r '.ok')" != "true" ]; then
+            echo "::error::Telegram refused the message: $(echo "$resp" | jq -r '.description')"
+            exit 1
+          fi

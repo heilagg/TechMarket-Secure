@@ -1,0 +1,14 @@
+{{ define "techmarket.telegram" -}}
+{{ if eq .Status "firing" }}🚨 <b>ALERT</b>{{ else }}✅ <b>RESOLVED</b>{{ end }}: <b>{{ .CommonLabels.alertname }}</b>
+{{ range .Alerts }}
+<b>Severity:</b> {{ .Labels.severity | toUpper }} · <b>Category:</b> {{ .Labels.category }}
+<b>What:</b> {{ .Annotations.summary }}
+{{- if .Labels.ip }}
+<b>Source IP:</b> <code>{{ .Labels.ip }}</code>{{ end }}
+{{- if .Labels.transaction_client_ip }}
+<b>Source IP:</b> <code>{{ .Labels.transaction_client_ip }}</code>{{ end }}
+<b>Since:</b> {{ .StartsAt.Format "2006-01-02 15:04:05 MST" }}
+<b>Runbook:</b> {{ .Annotations.runbook }}
+{{ end -}}
+<i>TechMarket monitoring · Grafana: http://localhost:3000</i>
+{{- end }}
