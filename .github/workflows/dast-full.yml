@@ -57,7 +57,7 @@ jobs:
           docker compose run --rm web python manage.py migrate --noinput
           docker compose run --rm web python manage.py seed_demo
           docker compose up -d
-          for i in $(seq 1 40); do curl -fsS -o /dev/null -H 'Accept: text/html' "$TARGET/" && break; sleep 3; done
+          for _ in $(seq 1 40); do curl -fsS -o /dev/null -H 'Accept: text/html' "$TARGET/" && break; sleep 3; done
           curl -fsS -o /dev/null -H 'Accept: text/html' "$TARGET/"
           docker compose ps
 
@@ -101,9 +101,15 @@ jobs:
           STATUS: ${{ job.status }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          TG_TOKEN=$(printf '%s' "$TG_TOKEN" | tr -d '[:space:]')
+          TG_CHAT=$(printf '%s' "$TG_CHAT" | tr -d '[:space:]')
           [ -n "$TG_TOKEN" ] && [ -n "$TG_CHAT" ] || { echo "::warning::Telegram secrets not set"; exit 0; }
           if [ "$STATUS" = success ]; then icon='🟢'; else icon='🔴'; fi
           text=$(printf '%s Weekly DAST (ZAP full scan, WAF %s): %s\nReport: %s' "$icon" "$WAF_MODE" "$STATUS" "$RUN_URL")
-          curl -fsS -o /dev/null -X POST "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+          resp=$(curl -sS -X POST "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${TG_CHAT}" --data-urlencode "text=${text}" \
-            --data-urlencode "disable_web_page_preview=true"
+            --data-urlencode "disable_web_page_preview=true")
+          if [ "$(echo "$resp" | jq -r '.ok')" != "true" ]; then
+            echo "::error::Telegram refused the message: $(echo "$resp" | jq -r '.description')"
+            exit 1
+          fi

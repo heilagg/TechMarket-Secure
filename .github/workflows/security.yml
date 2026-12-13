@@ -228,7 +228,7 @@ jobs:
             -e DJANGO_SECRET_KEY="$key" -e DJANGO_DEBUG=False \
             -e DJANGO_HTTPS=False -e DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1 \
             techmarket:ci sh -c "python manage.py migrate --noinput && python manage.py seed_demo && exec gunicorn techmarket_project.wsgi:application -b 0.0.0.0:8000 --access-logfile -"
-          for i in $(seq 1 30); do curl -fsS -o /dev/null http://localhost:8000/ && break; sleep 2; done
+          for _ in $(seq 1 30); do curl -fsS -o /dev/null http://localhost:8000/ && break; sleep 2; done
           curl -fsS -o /dev/null http://localhost:8000/
       - name: Create a throw-away test buyer (random password, masked, lives only in this runner)
         run: |
@@ -313,6 +313,9 @@ jobs:
           SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          # strip spaces / newlines that sneak in when secrets are pasted
+          TG_TOKEN=$(printf '%s' "$TG_TOKEN" | tr -d '[:space:]')
+          TG_CHAT=$(printf '%s' "$TG_CHAT" | tr -d '[:space:]')
           if [ -z "$TG_TOKEN" ] || [ -z "$TG_CHAT" ]; then
             echo "::warning::TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID not available (fork PR or not configured), skipping"
             exit 0
@@ -320,7 +323,12 @@ jobs:
           failed=$(echo "$RESULTS" | jq -r '[to_entries[] | select(.value.result == "failure") | .key] | join(", ")')
           text=$(printf '🔴 TechMarket pipeline FAILED\nFailed jobs: %s\nRepo: %s\nRef: %s (%s)\nCommit: %.7s by %s\nRun: %s' \
             "$failed" "$REPO" "$REF" "$EVENT" "$SHA" "$ACTOR" "$RUN_URL")
-          curl -fsS -o /dev/null -X POST "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+          # Telegram's answer never contains the token; print its error description if it refuses
+          resp=$(curl -sS -X POST "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${TG_CHAT}" \
             --data-urlencode "text=${text}" \
-            --data-urlencode "disable_web_page_preview=true"
+            --data-urlencode "disable_web_page_preview=true")
+          if [ "$(echo "$resp" | jq -r '.ok')" != "true" ]; then
+            echo "::error::Telegram refused the message: $(echo "$resp" | jq -r '.description')"
+            exit 1
+          fi
