@@ -224,6 +224,8 @@ def t10(c):
 @test('S11', 'Admin panel exposure', 'Low')
 def t11(c):
     s, _, _ = request('GET', c.url('/admin/login/'))
+    if s == 403:
+        return ('PASS', 'admin login blocked for this client (WAF IP allow-list)')
     return ('WARN', 'admin login is reachable from this client: restrict it at the WAF/network') if s == 200 else ('PASS', f'HTTP {s}')
 
 
