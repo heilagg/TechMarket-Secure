@@ -32,6 +32,8 @@ Only the WAF is published. The app runs on a network without internet access.
 
 ## 3. Secrets management
 
+Secrets are encrypted in the repository with SOPS + age and provisioned with Vault Agent as files (see `docs/SECRETS.md`). The text below describes the minimum fallback for local runs.
+
 - No secret is stored in the image or in the repository. `DJANGO_SECRET_KEY` and other values come from environment variables loaded from `.env`, which is git-ignored (`.env.example` shows the names only).
 - `settings_prod.py` refuses to start with a missing, short or `django-insecure` key, and without an explicit `ALLOWED_HOSTS`.
 - The key that was committed earlier is compromised. Generate a new one: `python -c "import secrets; print(secrets.token_urlsafe(50))"`.
@@ -43,12 +45,12 @@ Only the WAF is published. The app runs on a network without internet access.
 OWASP Core Rule Set at paranoia level 1 in front of the app (`waf` service).
 
 Rollout:
-1. `WAF_MODE=DetectionOnly`: requests are logged, nothing is blocked.
+1. `WAF_MODE=DetectionOnly`: requests are logged, nothing is blocked. (Only for tuning; the default is now `On`.)
 2. Run normal use and the ZAP scan, read the audit log, note false positives.
 3. Add exclusions only for proven false positives.
 4. Set `WAF_MODE=On` to block. Re-run `security_tests.py` and ZAP.
 
-Also planned at the WAF: allow `/admin/` only from trusted IPs, stricter rate limit on `/login/` and `/api/auth/login/`.
+Default mode is **`On`** (blocking). Also recommended at the WAF: allow `/admin/` only from trusted IPs, stricter rate limit on `/login/` and `/api/auth/login/`.
 The image's variable names (`MODSEC_*`, `PARANOIA`, `BACKEND`) should be checked against the image documentation on first run.
 
 ## 5. Dynamic security analysis (DAST and fuzzing)
@@ -120,7 +122,18 @@ docker compose logs --no-color web waf | python scripts/log_alerts.py
 
 Exit code 1 when an alert fires, so it can run from cron or a scheduled workflow and open an incident issue.
 
-This script is the offline / CI version of the detection. In runtime the same rules run continuously in Loki and alert to Telegram: see [MONITORING.md](MONITORING.md). Network zones and allowed flows: [NETWORK_ARCHITECTURE.md](NETWORK_ARCHITECTURE.md).
+### Monitoring stack and alerts
+
+The same JSON logs are collected continuously by the monitoring stack in `docker-compose.monitoring.yml`: Alloy → Loki (security alert rules), Prometheus + Blackbox (availability), Alertmanager → Telegram group, Grafana with two dashboards: **TechMarket Security** (audit events, logins, Keycloak events, live audit log) and **TechMarket - Alerts & Availability** (probes, WAF matches, 5xx, firing alerts).
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
+# http://localhost:3000  (admin / password from secrets/monitoring.enc.env)
+```
+
+Alert catalogue, secrets, demo steps and the accepted Docker-socket risk: [MONITORING.md](MONITORING.md). Network zones: [NETWORK_ARCHITECTURE.md](NETWORK_ARCHITECTURE.md).
+
+`scripts/log_alerts.py` stays as a scheduled check that exits with code 1 when an alert fires.
 
 ## 7. Incident management
 
@@ -134,3 +147,7 @@ See `docs/INCIDENT_RESPONSE.md` and the GitHub issue form `.github/ISSUE_TEMPLAT
 4. Create a test user and phone, run `security_tests.py` against `http://localhost:8080`.
 5. `docker compose --profile dast run --rm zap`, read `reports/zap-report.html`.
 6. Switch `WAF_MODE=On` after tuning, run steps 4 and 5 again.
+
+## 9. Identity (Keycloak)
+
+API requests can carry a Keycloak access token. See `docs/IDENTITY.md`. The application verifies signature, issuer, expiry and client, and writes `keycloak_login` and `keycloak_auth_rejected` events to the audit log, which appear on the dashboard.

@@ -73,7 +73,7 @@ docker compose -f docker-compose.yml -f docker-compose.monitoring.yml ps     # a
 
 | UI | URL (localhost only) |
 |---|---|
-| Grafana, dashboard "TechMarket - Security & Availability" | http://localhost:3000 |
+| Grafana: "TechMarket Security" (audit log, logins, Keycloak events) and "TechMarket - Alerts & Availability" | http://localhost:3000 |
 | Prometheus (targets, alerts) | http://localhost:9090/targets, /alerts |
 | Alertmanager | http://localhost:9093 |
 

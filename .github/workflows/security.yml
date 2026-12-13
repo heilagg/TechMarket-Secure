@@ -280,10 +280,23 @@ jobs:
             zap-out/
             reports/
 
+  ai-guard:
+    name: AI agent guard (rules + prompt-injection scan)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Agent config intact, no hidden instructions in the repository, guard detects the demo payloads
+        run: python scripts/ai_guard.py --self-test
+
   security-gate:
     name: security-gate
     if: always()
-    needs: [secrets-scan, sast, sca, tests, container, dast]
+    needs: [secrets-scan, sast, sca, tests, container, dast, ai-guard]
     runs-on: ubuntu-latest
     steps:
       - name: All security gates must pass
@@ -297,7 +310,7 @@ jobs:
   notify-telegram:
     name: Telegram alert on pipeline failure
     if: always() && contains(needs.*.result, 'failure')
-    needs: [secrets-scan, sast, sca, tests, container, dast]
+    needs: [secrets-scan, sast, sca, tests, container, dast, ai-guard]
     runs-on: ubuntu-latest
     steps:
       - name: Send message to the team chat

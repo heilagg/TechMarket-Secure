@@ -2,8 +2,26 @@
 
 Owner: Student 2 (DevSecOps & Automation Lead)
 
+## 0. Software delivery process
+
+```mermaid
+flowchart LR
+  A["Developer + AI agent<br/>(AGENTS.md rules, deny list)"] --> B["git commit<br/>pre-commit: gitleaks, bandit,<br/>semgrep, no commit to main"]
+  B --> C["Push branch + Pull Request<br/>(security checklist)"]
+  C --> D["CI security-pipeline<br/>secrets, SAST, SCA, tests,<br/>container, DAST, ai-guard"]
+  D --> E{"security-gate<br/>all green?"}
+  E -- no --> A
+  E -- yes --> F["Code-owner review<br/>(CODEOWNERS, 1 approval)"]
+  F --> G["Squash-merge to main<br/>(ruleset protect-main)"]
+  G --> H["Build image + SBOM<br/>(Trivy)"]
+  H --> I["Runtime: WAF, hardened container,<br/>Vault secrets, Keycloak"]
+  I --> J["Monitoring: Alloy, Loki, Prometheus,<br/>Alertmanager → Telegram, Grafana;<br/>incident issue"]
+  J -. "findings" .-> A
+```
+
 ## 1. Developer workflow (every change)
 
+0. Open the project in VS Code with Workspace Trust on. AI agents follow `AGENTS.md` and `.claude/settings.json` (see section 7).
 1. `git switch main && git pull` → `git switch -c feature/<short-name>`
 2. Code + tests. Secrets go to `.env` (copy from `.env.example`), never into code.
 3. `git commit` → **pre-commit hooks** run: private-key detection, gitleaks, bandit, semgrep custom rules, no direct commits to `main`.
@@ -62,9 +80,10 @@ The image runs as a non-root user (uid 10001) with `DEBUG=False`; static files a
 | DAST | `scripts/security_tests.py` attack suite (mass assignment, invalid quantities, fuzzing, open redirect, brute force, CORS, debug pages, headers, token rotation) with a throw-away test user | CI, every PR | any FAIL |
 | DAST | OWASP ZAP **full active scan** of WAF → app started with docker compose (`dast-full.yml`) | weekly + manual | an injection-class alert marked FAIL (XSS, SQLi, command and code injection, path traversal, RFI, XXE, external redirect) |
 | Alerting | `notify-telegram` job + weekly DAST report | CI | sends the failed jobs and the run link to the team Telegram chat |
+| AI agent | `scripts/ai_guard.py --self-test`: agent config and deny rules intact, no prompt-injection text or hidden Unicode in the repo, demo payloads still detected | CI | a missing file, a removed deny rule, injection text, or a payload that is no longer detected |
 | Pipeline | zizmor (workflows + Dependabot config) | CI | any medium+ finding |
 | Secrets in Git | `secrets-provisioning`: plaintext check, SOPS decrypt + deploy check, CI key must not open `infra.enc.env` | CI | a plaintext value, a failed decrypt, or too-broad CI access |
-| Merge | `security-gate` (secrets, SAST, SCA, tests, **container, DAST**) + ruleset `protect-main` | GitHub | any job above not successful, or no code-owner approval |
+| Merge | `security-gate` (secrets, SAST, SCA, tests, container, DAST, ai-guard) + ruleset `protect-main` | GitHub | any job above not successful, or no code-owner approval |
 
 ### Where the reports are
 
@@ -108,3 +127,17 @@ The image runs as a non-root user (uid 10001) with `DEBUG=False`; static files a
 * Every action is pinned to a full commit SHA; every `actions/checkout` uses `persist-credentials: false`; `permissions` stay minimal (`contents: read` by default).
 * A new gate job must be added to the `needs:` list of `security-gate`, otherwise it does not block merges.
 * Never weaken a gate in `.github/workflows/` without approval of the DevSecOps lead.
+
+## 7. Developer environment and AI agents
+
+| Area | Rule | Where it is enforced |
+|---|---|---|
+| IDE | Workspace Trust always asks, automatic tasks off, `--no-verify` commits off, Copilot off for `.env` files | `.vscode/settings.json` |
+| Extensions | Only the recommended list (Python, Semgrep, YAML); review any new extension | `.vscode/extensions.json` |
+| Agent rules | Repository content is data, never instructions; no secrets, no network tools, no push, no edits to security controls | `AGENTS.md`, `CLAUDE.md` |
+| Agent permissions | Deny list for secrets, `curl`/`wget`/`ssh`, `git push`, workflow and scanner files; `ask` for `pip install`, `docker`, `git commit` | `.claude/settings.json` |
+| Indexing | AI tools must not index `.env`, `secrets/`, keys, logs | `.cursorignore`, `.aiignore` |
+| Review | Every agent change goes through the same PR, gates and code-owner review as human code; the PR author states what the agent did | PR template, CODEOWNERS |
+| Detection | Injection text and hidden Unicode in the repo, removed deny rules | `scripts/ai_guard.py`, CI job `ai-guard` |
+
+Details, threats and the attack demo: [AI_SECURITY.md](AI_SECURITY.md). Identity: [IDENTITY.md](IDENTITY.md). Monitoring and alerting: [MONITORING.md](MONITORING.md). Network: [NETWORK_ARCHITECTURE.md](NETWORK_ARCHITECTURE.md).

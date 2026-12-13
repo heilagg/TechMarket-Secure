@@ -203,3 +203,100 @@ class SecretProvisioningTests(SimpleTestCase):
 
     def test_jwt_signing_key_is_configured(self):
         self.assertTrue(settings.SIMPLE_JWT["SIGNING_KEY"])
+
+
+class KeycloakAuthTests(TestCase):
+    """Keycloak (OIDC) bearer tokens: signature, issuer, expiry, client and role mapping."""
+    ISSUER = "http://kc.test/realms/techmarket"
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        cls.key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+        cls.other_key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+
+    def setUp(self):
+        import time
+        from types import SimpleNamespace
+        self.now = int(time.time())
+        pub = self.key.public_key()
+        fake = SimpleNamespace(get_signing_key_from_jwt=lambda token: SimpleNamespace(key=pub))
+        patches = [
+            mock.patch("shop.keycloak_auth._client", return_value=fake),
+            self.settings(KEYCLOAK_ISSUER=self.ISSUER, KEYCLOAK_CLIENT_ID="techmarket-web"),
+        ]
+        for p in patches:
+            p.__enter__()
+            self.addCleanup(p.__exit__, None, None, None)
+        self.client = APIClient()
+
+    def token(self, key=None, **overrides):
+        import jwt
+        claims = {"iss": self.ISSUER, "sub": "u-1", "azp": "techmarket-web", "iat": self.now,
+                  "exp": self.now + 300, "preferred_username": "alice", "roles": ["customer"]}
+        claims.update(overrides)
+        return jwt.encode(claims, key or self.key, algorithm="RS256")
+
+    def get(self, token):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+        return self.client.get("/api/orders/")
+
+    def test_valid_token_is_accepted_and_user_created(self):
+        self.assertEqual(self.get(self.token()).status_code, 200)
+        user = User.objects.get(username="kc_u-1")
+        self.assertFalse(user.is_staff)
+        self.assertFalse(user.has_usable_password())
+
+    def test_admin_role_gives_staff_but_never_superuser(self):
+        self.assertEqual(self.get(self.token(roles=["shop-admin"])).status_code, 200)
+        user = User.objects.get(username="kc_u-1")
+        self.assertTrue(user.is_staff)
+        self.assertFalse(user.is_superuser)
+
+    def test_customer_cannot_use_admin_endpoint(self):
+        self.assertEqual(self.get(self.token()).status_code, 200)
+        self.assertEqual(self.client.get("/api/admin/orders/").status_code, 403)
+
+    def test_keycloak_name_cannot_take_over_local_account(self):
+        User.objects.create_user("alice", password=PASSWORD, is_staff=True)
+        self.get(self.token(preferred_username="alice"))
+        self.assertFalse(User.objects.get(username="kc_u-1").is_staff)
+
+    def test_token_signed_with_foreign_key_is_rejected(self):
+        self.assertEqual(self.get(self.token(key=self.other_key)).status_code, 401)
+
+    def test_expired_token_is_rejected(self):
+        self.assertEqual(self.get(self.token(exp=self.now - 3600, iat=self.now - 4000)).status_code, 401)
+
+    def test_token_for_another_client_is_rejected(self):
+        self.assertEqual(self.get(self.token(azp="some-other-app")).status_code, 401)
+
+    def test_unsigned_token_is_rejected(self):
+        import base64
+        import json
+
+        def part(data):
+            return base64.urlsafe_b64encode(json.dumps(data).encode()).rstrip(b"=").decode()
+
+        claims = {"iss": self.ISSUER, "sub": "evil", "azp": "techmarket-web", "iat": self.now,
+                  "exp": self.now + 300, "roles": ["shop-admin"]}
+        token = f"{part({'alg': 'none', 'typ': 'JWT'})}.{part(claims)}."
+        self.assertEqual(self.get(token).status_code, 401)
+
+    def test_hs256_algorithm_confusion_is_rejected(self):
+        import secrets
+
+        import jwt
+        claims = {"iss": self.ISSUER, "sub": "evil", "azp": "techmarket-web", "iat": self.now,
+                  "exp": self.now + 300, "roles": ["shop-admin"]}
+        forged = jwt.encode(claims, secrets.token_urlsafe(48), algorithm="HS256")
+        self.assertEqual(self.get(forged).status_code, 401)
+
+    def test_local_simplejwt_still_works(self):
+        user = User.objects.create_user("bob", password=PASSWORD)
+        self.assertEqual(self.get(str(RefreshToken.for_user(user).access_token)).status_code, 200)
+
+    def test_disabled_when_issuer_not_configured(self):
+        with self.settings(KEYCLOAK_ISSUER=""):
+            self.assertEqual(self.get(self.token()).status_code, 401)

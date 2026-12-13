@@ -1,0 +1,15 @@
+{
+  "github.copilot.enable": {
+    "*": true,
+    "dotenv": false,
+    "properties": false,
+    "plaintext": false
+  },
+  "files.exclude": { "**/.git": true, "**/__pycache__": true },
+  "security.workspace.trust.enabled": true,
+  "security.workspace.trust.startupPrompt": "always",
+  "security.workspace.trust.untrustedFiles": "prompt",
+  "task.allowAutomaticTasks": "off",
+  "git.allowNoVerifyCommit": false,
+  "python.terminal.activateEnvironment": true
+}
