@@ -71,7 +71,7 @@ docker compose --profile dast run --rm zap        # through the WAF
 
 Reports go to `reports/` (HTML and JSON).
 
-**Pipeline use (for the CI owner):** start the app with test data, run `security_tests.py`, fail the job on exit code 1, upload `reports/` as an artifact. Example job (not yet run in CI):
+**Pipeline use:** done - the `dast` job in `.github/workflows/security.yml` runs ZAP baseline and `security_tests.py` on every PR, and `dast-full.yml` runs a weekly ZAP full scan through the WAF. The original draft is kept below for reference:
 
 ```yaml
 dast:
@@ -120,7 +120,7 @@ docker compose logs --no-color web waf | python scripts/log_alerts.py
 
 Exit code 1 when an alert fires, so it can run from cron or a scheduled workflow and open an incident issue.
 
-Limits: this is log-based detection, not a full metrics stack. A natural extension is shipping the same JSON logs to Loki or an ELK stack with dashboards.
+This script is the offline / CI version of the detection. In runtime the same rules run continuously in Loki and alert to Telegram: see [MONITORING.md](MONITORING.md). Network zones and allowed flows: [NETWORK_ARCHITECTURE.md](NETWORK_ARCHITECTURE.md).
 
 ## 7. Incident management
 

@@ -1,0 +1,157 @@
+# Monitoring and alerting for TechMarket: Loki + Alloy (logs), Prometheus + Blackbox (availability),
+# Alertmanager (routing to Telegram), Grafana (dashboards). Used together with docker-compose.yml:
+#
+#   scripts/monitoring/prepare-secrets.sh          # Telegram token + Grafana password from SOPS
+#   docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
+#   open http://localhost:3000  (admin / password from monitoring/secrets/grafana_admin_password)
+#
+# Network rules (see docs/NETWORK_ARCHITECTURE.md):
+#   * nothing here is published to the outside; UIs are bound to 127.0.0.1 only
+#   * monitoring components talk on the "monitoring" network
+#   * only blackbox joins "edge" (to probe the WAF like a customer); nobody joins "internal"
+#   * Alertmanager is the only component that needs the internet (api.telegram.org:443)
+#
+# Image tags are pinned; pin by digest (image@sha256:...) for production.
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
+
+services:
+  # Mark the application containers whose logs Alloy must collect.
+  web:
+    labels:
+      techmarket.logs: "true"
+  waf:
+    labels:
+      techmarket.logs: "true"
+
+  loki:
+    image: grafana/loki:3.5.8
+    <<: *hardening
+    user: "10001:10001"
+    read_only: true
+    command: ["-config.file=/etc/loki/loki-config.yml"]
+    volumes:
+      - ./monitoring/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - ./monitoring/loki/rules:/etc/loki/rules:ro
+      - loki_data:/loki
+    networks: [monitoring]
+    mem_limit: 512m
+
+  alloy:
+    image: grafana/alloy:v1.10.2
+    <<: *hardening
+    # Alloy needs read access to the Docker API to read container logs. The socket is
+    # root-equivalent, so Alloy has no published ports, no internet, a read-only root fs
+    # and no capabilities. Hardening option: put a read-only docker-socket-proxy in between.
+    read_only: true
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - --disable-reporting
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy_data:/var/lib/alloy/data
+    depends_on: [loki]
+    networks: [monitoring]
+    mem_limit: 256m
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    <<: *hardening
+    read_only: true
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    networks: [monitoring]
+    mem_limit: 512m
+
+  blackbox:
+    image: prom/blackbox-exporter:v0.27.0
+    <<: *hardening
+    read_only: true
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    volumes:
+      - ./monitoring/blackbox/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+    networks: [monitoring, edge]     # edge: probes the WAF exactly like a customer would
+    mem_limit: 64m
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    <<: *hardening
+    read_only: true
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    volumes:
+      - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./monitoring/alertmanager/templates:/etc/alertmanager/templates:ro
+      - alertmanager_data:/alertmanager
+    secrets:
+      - telegram_bot_token
+    ports:
+      - "127.0.0.1:9093:9093"
+    networks: [monitoring]
+    mem_limit: 128m
+
+  grafana:
+    image: grafana/grafana:12.2.0
+    <<: *hardening
+    read_only: true
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_SECURITY_COOKIE_SAMESITE: strict
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_LOG_MODE: console              # no log files on the read-only filesystem
+    tmpfs:
+      - /tmp
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    secrets:
+      - grafana_admin_password
+    depends_on: [loki, prometheus]
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks: [monitoring]
+    mem_limit: 256m
+
+networks:
+  monitoring: {}
+
+volumes:
+  loki_data: {}
+  alloy_data: {}
+  prometheus_data: {}
+  alertmanager_data: {}
+  grafana_data: {}
+
+secrets:
+  telegram_bot_token:
+    file: ./monitoring/secrets/telegram_bot_token        # created by scripts/monitoring/prepare-secrets.sh, git-ignored
+  grafana_admin_password:
+    file: ./monitoring/secrets/grafana_admin_password

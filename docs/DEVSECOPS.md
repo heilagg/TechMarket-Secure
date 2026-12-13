@@ -58,16 +58,20 @@ The image runs as a non-root user (uid 10001) with `DEBUG=False`; static files a
 | Container | hadolint | CI | any Dockerfile warning or error |
 | Container | Trivy config + Trivy image | CI | HIGH/CRITICAL misconfiguration, or a HIGH/CRITICAL CVE that has a fix |
 | Container | Trivy SBOM (CycloneDX) | CI | never (report only) |
-| DAST | OWASP ZAP baseline against the running image | CI | an alert marked FAIL (clickjacking, nosniff, cookie Secure/SameSite, debug errors, error disclosure, CORS) |
+| DAST | OWASP ZAP baseline against the running image (rules in `.zap/rules.tsv`) | CI, every PR | an alert marked FAIL (clickjacking, nosniff, cookie Secure/SameSite, debug errors, error disclosure, CORS) |
+| DAST | `scripts/security_tests.py` attack suite (mass assignment, invalid quantities, fuzzing, open redirect, brute force, CORS, debug pages, headers, token rotation) with a throw-away test user | CI, every PR | any FAIL |
+| DAST | OWASP ZAP **full active scan** of WAF → app started with docker compose (`dast-full.yml`) | weekly + manual | an injection-class alert marked FAIL (XSS, SQLi, command and code injection, path traversal, RFI, XXE, external redirect) |
+| Alerting | `notify-telegram` job + weekly DAST report | CI | sends the failed jobs and the run link to the team Telegram chat |
 | Pipeline | zizmor (workflows + Dependabot config) | CI | any medium+ finding |
 | Secrets in Git | `secrets-provisioning`: plaintext check, SOPS decrypt + deploy check, CI key must not open `infra.enc.env` | CI | a plaintext value, a failed decrypt, or too-broad CI access |
-| Merge | `security-gate` + ruleset `protect-main` | GitHub | any job above not successful, or no code-owner approval |
+| Merge | `security-gate` (secrets, SAST, SCA, tests, **container, DAST**) + ruleset `protect-main` | GitHub | any job above not successful, or no code-owner approval |
 
 ### Where the reports are
 
 * **Security tab → Code scanning:** gitleaks, Bandit, Semgrep, Trivy (SARIF).
 * **Run page → job summary:** pip-audit results, ZAP report summary.
-* **Run page → Artifacts:** `sast-reports`, `sca-report`, `container-reports` (Trivy SARIF + `sbom.cdx.json`), `dast-report` (`zap-report.html`).
+* **Run page → Artifacts:** `sast-reports`, `sca-report`, `container-reports` (Trivy SARIF + `sbom.cdx.json`), `dast-report` (`zap-report.html`, `security-tests.json`, `app.log`), `dast-full-report` (weekly full scan).
+* **Telegram:** failed pipeline runs and the weekly DAST result (see [MONITORING.md](MONITORING.md)).
 
 ## 4. Secrets management
 

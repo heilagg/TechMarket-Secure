@@ -28,4 +28,4 @@ Create and activate a Python virtual environment, then run pip install -r requir
 
 ## Documentation
 
-Threat model: docs/THREAT_MODEL.md. DevSecOps and developer guide: docs/DEVSECOPS.md. Secrets management (SOPS + age, HashiCorp Vault): docs/SECRETS.md.
+Threat model: docs/THREAT_MODEL.md. DevSecOps and developer guide: docs/DEVSECOPS.md. Secrets management (SOPS + age, HashiCorp Vault): docs/SECRETS.md. Network architecture (zones, flows, exposed ports): docs/NETWORK_ARCHITECTURE.md. Monitoring and Telegram alerting: docs/MONITORING.md. Runtime security and DAST: docs/RUNTIME_SECURITY.md.

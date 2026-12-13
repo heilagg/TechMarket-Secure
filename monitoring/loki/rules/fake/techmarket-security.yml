@@ -1,0 +1,79 @@
+# Log-based security alerts (LogQL). Same thresholds as scripts/log_alerts.py,
+# but evaluated continuously by the Loki ruler and delivered to Telegram via Alertmanager.
+groups:
+  - name: techmarket-security
+    interval: 30s
+    rules:
+      - alert: BruteForceLogin
+        expr: |
+          sum by (ip) (
+            count_over_time({service="web"} |= "login_failed" | json | __error__="" | event="login_failed" [1m])
+          ) >= 5
+        labels:
+          severity: high
+          category: auth
+          threat: T-brute-force
+        annotations:
+          summary: "{{ $value }} failed logins from {{ $labels.ip }} in 1 min"
+          runbook: "docs/INCIDENT_RESPONSE.md - playbook: Brute force"
+
+      - alert: RateLimitTriggered
+        expr: |
+          sum by (ip) (
+            count_over_time({service="web"} |= "http_request" | json | __error__="" | event="http_request" | status == 429 [1m])
+          ) >= 5
+        labels:
+          severity: medium
+          category: abuse
+        annotations:
+          summary: "{{ $value }} throttled (429) requests from {{ $labels.ip }} in 1 min - possible flooding"
+          runbook: "docs/INCIDENT_RESPONSE.md - playbook: Brute force"
+
+      - alert: AdminPanelProbe
+        expr: |
+          sum by (ip) (
+            count_over_time({service="web"} |= "/admin" | json | __error__="" | event="http_request" | path=~"/admin.*" | user="" | status=~"301|302|401|403|404" [1m])
+          ) >= 3
+        labels:
+          severity: medium
+          category: recon
+        annotations:
+          summary: "{{ $value }} unauthenticated /admin requests from {{ $labels.ip }} in 1 min"
+          runbook: "docs/INCIDENT_RESPONSE.md - block the IP at the WAF, review /admin exposure (threat T10)"
+
+      - alert: WafBlockingAttacker
+        expr: |
+          sum by (transaction_client_ip) (
+            count_over_time({service="waf"} |= "transaction" | json | __error__="" | transaction_response_http_code=~"403|406" [1m])
+          ) >= 3
+        labels:
+          severity: high
+          category: waf
+        annotations:
+          summary: "WAF blocked {{ $value }} requests from {{ $labels.transaction_client_ip }} in 1 min"
+          runbook: "docs/INCIDENT_RESPONSE.md - playbook: WAF mass blocking or scan"
+
+      - alert: WafRuleMatches
+        # Works in DetectionOnly mode too: ModSecurity writes an audit record for every request that matched rules.
+        expr: |
+          sum by (transaction_client_ip) (
+            count_over_time({service="waf"} |= "transaction" | json | __error__="" [5m])
+          ) >= 20
+        labels:
+          severity: medium
+          category: waf
+        annotations:
+          summary: "{{ $value }} requests from {{ $labels.transaction_client_ip }} matched WAF rules in 5 min (scan or attack)"
+          runbook: "docs/INCIDENT_RESPONSE.md - check if it is our own ZAP scan, otherwise block"
+
+      - alert: ServerErrorBurst
+        expr: |
+          sum (
+            count_over_time({service="web"} |= "http_request" | json | __error__="" | event="http_request" | status >= 500 [5m])
+          ) >= 10
+        labels:
+          severity: medium
+          category: availability
+        annotations:
+          summary: "{{ $value }} server errors (5xx) in 5 min"
+          runbook: "Check docker compose logs web for exceptions, correlate by request_id"

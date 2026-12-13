@@ -1,0 +1,26 @@
+# Blackbox exporter: synthetic check "can a customer open the shop through the WAF?"
+modules:
+  http_techmarket:
+    prober: http
+    timeout: 5s
+    http:
+      method: GET
+      valid_status_codes: [200]
+      preferred_ip_protocol: ip4
+      follow_redirects: false
+      headers:
+        Host: localhost          # must be in DJANGO_ALLOWED_HOSTS, otherwise Django answers 400
+        Accept: text/html
+        User-Agent: techmarket-blackbox-probe
+  http_auth_enforced:
+    # The API must refuse anonymous access. 200 here means authentication is broken.
+    prober: http
+    timeout: 5s
+    http:
+      method: GET
+      valid_status_codes: [401, 403]
+      preferred_ip_protocol: ip4
+      headers:
+        Host: localhost
+        Accept: application/json
+        User-Agent: techmarket-blackbox-probe

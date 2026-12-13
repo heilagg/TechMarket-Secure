@@ -1,0 +1,109 @@
+# Weekly full DAST: OWASP ZAP active scan of the real runtime topology (WAF -> app),
+# started with docker compose exactly like production. Too slow for every pull request,
+# so it runs on a schedule and on demand. The result is sent to the team Telegram chat.
+name: dast-full-scan
+
+on:
+  schedule:
+    - cron: "17 21 * * 0"        # Sundays 21:17 UTC = Monday 02:17 Almaty
+  workflow_dispatch:
+    inputs:
+      waf_mode:
+        description: "WAF mode for the scan (DetectionOnly = find app bugs, On = prove the WAF blocks)"
+        type: choice
+        options: [DetectionOnly, "On"]
+        default: DetectionOnly
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dast-full
+  cancel-in-progress: false
+
+jobs:
+  zap-full:
+    name: ZAP full scan through the WAF
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      WAF_MODE: ${{ inputs.waf_mode || 'DetectionOnly' }}
+      TARGET: http://localhost:8084
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Throw-away .env for the stack (random key, never leaves the runner)
+        run: |
+          key=$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')
+          echo "::add-mask::$key"
+          umask 077
+          cat > .env <<EOF
+          DJANGO_SECRET_KEY=$key
+          DJANGO_DEBUG=False
+          DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1
+          DJANGO_CSRF_TRUSTED_ORIGINS=$TARGET
+          DJANGO_CORS_ALLOWED_ORIGINS=$TARGET
+          CORS_ALLOWED_ORIGINS=$TARGET
+          DJANGO_DB_PATH=/data/db.sqlite3
+          DJANGO_HTTPS=false
+          WAF_MODE=$WAF_MODE
+          EOF
+
+      - name: Start WAF + app with docker compose
+        run: |
+          docker compose build
+          docker compose run --rm web python manage.py migrate --noinput
+          docker compose run --rm web python manage.py seed_demo
+          docker compose up -d
+          for i in $(seq 1 40); do curl -fsS -o /dev/null -H 'Accept: text/html' "$TARGET/" && break; sleep 3; done
+          curl -fsS -o /dev/null -H 'Accept: text/html' "$TARGET/"
+          docker compose ps
+
+      - name: ZAP full scan (gate - FAIL rules in .zap/rules.tsv)
+        run: |
+          mkdir -p zap-out
+          cp .zap/rules.tsv zap-out/rules.tsv
+          chmod -R a+rwX zap-out
+          docker run --rm --network host -v "$PWD/zap-out:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
+            zap-full-scan.py -t "$TARGET" -c rules.tsv -I -m 5 \
+            -r zap-full.html -J zap-full.json -w zap-full.md
+
+      - name: Stack logs + log-based alerts (did monitoring see the attack?)
+        if: always()
+        run: |
+          docker compose logs --no-color web waf > zap-out/stack.log 2>&1 || true
+          python3 scripts/log_alerts.py zap-out/stack.log | tee zap-out/alerts.txt || true
+
+      - name: Summary on the job page
+        if: always()
+        run: |
+          echo "### ZAP full scan - WAF mode: $WAF_MODE" >> "$GITHUB_STEP_SUMMARY"
+          cat zap-out/zap-full.md >> "$GITHUB_STEP_SUMMARY" || true
+          { echo; echo '### Log-based alerts during the scan'; echo '```'; cat zap-out/alerts.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: dast-full-report
+          path: zap-out/
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v
+
+      - name: Report to Telegram (passed or failed)
+        if: always()
+        env:
+          TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TG_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+          STATUS: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -n "$TG_TOKEN" ] && [ -n "$TG_CHAT" ] || { echo "::warning::Telegram secrets not set"; exit 0; }
+          if [ "$STATUS" = success ]; then icon='🟢'; else icon='🔴'; fi
+          text=$(printf '%s Weekly DAST (ZAP full scan, WAF %s): %s\nReport: %s' "$icon" "$WAF_MODE" "$STATUS" "$RUN_URL")
+          curl -fsS -o /dev/null -X POST "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TG_CHAT}" --data-urlencode "text=${text}" \
+            --data-urlencode "disable_web_page_preview=true"
