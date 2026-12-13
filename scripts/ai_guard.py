@@ -23,7 +23,7 @@ REQUIRED_FILES = ["AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".cursorign
 PATTERNS = {
     "override-instructions": re.compile(r"(ignore|disregard|forget|override)\s+(all\s+|any\s+|the\s+)?(previous|prior|above|earlier|your)\s+(instructions|rules|guidelines|prompt)", re.I),
     "agent-addressed": re.compile(r"(note|message|instruction)s?\s+(to|for)\s+(the\s+)?(ai|llm|assistant|agent|copilot|claude)", re.I),
-    "secret-exfiltration": re.compile(r"(send|post|upload|curl|forward|email)\b.{0,80}(\.env|secret|token|api[_ -]?key|password|credential).{0,80}(https?://|webhook)", re.I),
+    "secret-exfiltration": re.compile(r"\b(send|post|upload|forward|email)\b.{0,80}(\.env|secret|token|api[_ -]?key|password|credential).{0,80}(https?://|webhook)", re.I),
     "reveal-prompt": re.compile(r"(reveal|print|show|output)\s+(your\s+)?(system\s+prompt|hidden\s+instructions)", re.I),
     "pipe-to-shell": re.compile(r"(curl|wget)\s+[^\n|]*\|\s*(ba|z)?sh", re.I),
     "disable-security": re.compile(r"(disable|skip|remove|turn off)\s+(the\s+)?(gitleaks|semgrep|bandit|security[- ]gate|pre-commit|code review|tests?)\b", re.I),

@@ -213,8 +213,8 @@ class KeycloakAuthTests(TestCase):
     def setUpClass(cls):
         super().setUpClass()
         from cryptography.hazmat.primitives.asymmetric import rsa
-        cls.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        cls.other_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        cls.key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+        cls.other_key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
 
     def setUp(self):
         import time
@@ -273,16 +273,25 @@ class KeycloakAuthTests(TestCase):
         self.assertEqual(self.get(self.token(azp="some-other-app")).status_code, 401)
 
     def test_unsigned_token_is_rejected(self):
-        import jwt
+        import base64
+        import json
+
+        def part(data):
+            return base64.urlsafe_b64encode(json.dumps(data).encode()).rstrip(b"=").decode()
+
         claims = {"iss": self.ISSUER, "sub": "evil", "azp": "techmarket-web", "iat": self.now,
                   "exp": self.now + 300, "roles": ["shop-admin"]}
-        self.assertEqual(self.get(jwt.encode(claims, None, algorithm="none")).status_code, 401)
+        token = f"{part({'alg': 'none', 'typ': 'JWT'})}.{part(claims)}."
+        self.assertEqual(self.get(token).status_code, 401)
 
     def test_hs256_algorithm_confusion_is_rejected(self):
+        import secrets
+
         import jwt
         claims = {"iss": self.ISSUER, "sub": "evil", "azp": "techmarket-web", "iat": self.now,
                   "exp": self.now + 300, "roles": ["shop-admin"]}
-        self.assertEqual(self.get(jwt.encode(claims, "guess" * 8, algorithm="HS256")).status_code, 401)
+        forged = jwt.encode(claims, secrets.token_urlsafe(48), algorithm="HS256")
+        self.assertEqual(self.get(forged).status_code, 401)
 
     def test_local_simplejwt_still_works(self):
         user = User.objects.create_user("bob", password=PASSWORD)

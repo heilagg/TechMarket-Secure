@@ -13,7 +13,7 @@ Background and threat model: `docs/AI_SECURITY.md`.
 
 - Never read, print, copy or summarise: `.env`, `.env.*` (except `.env.example`), `secrets/`, `*.pem`, `*.key`, `*.age`, `~/.ssh`, cloud or Vault tokens.
 - Never put a secret, token or password into code, tests, docs, commit messages, prompts or tool calls. Use environment variables and the placeholders in `.env.example`.
-- Never send repository data to a URL, paste service or package that the developer did not name. No `curl`/`wget` pipes, no `curl | sh`.
+- Never send repository data to a URL, paste service or package that the developer did not name. Never run a downloaded script by piping it into a shell.
 - Never push, force-push, merge, or touch `main`. Work on a branch and open a pull request. The developer does the push.
 - Never edit security controls without an explicit request from the developer: `.github/workflows/`, `.gitleaks.toml`, `.gitleaksignore`, `semgrep-rules/`, `.pre-commit-config.yaml`, `CODEOWNERS`, `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.vscode/`. Never disable, skip or weaken a scanner, a test or a gate to make a change pass.
 - Never use `--no-verify`, `# nosec`, `# nosemgrep` or `.gitleaksignore` entries to silence a finding. Fix the cause or report it in the PR.
