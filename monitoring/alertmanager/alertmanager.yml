@@ -26,7 +26,7 @@ receivers:
   - name: telegram
     telegram_configs:
       - bot_token_file: /run/secrets/telegram_bot_token   # Docker secret, never in Git
-        chat_id: -1000000000000                           # REPLACE with your group chat id (see docs/MONITORING.md)
+        chat_id: -5237702398                           # REPLACE with your group chat id (see docs/MONITORING.md)
         parse_mode: HTML
         send_resolved: true
         disable_notifications: false
