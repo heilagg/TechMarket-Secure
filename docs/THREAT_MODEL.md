@@ -82,7 +82,7 @@ Method: manual review of `settings.py`, `urls.py`, `shop/views.py`, `shop/models
 | T7 | Spoofing | **Password guessing.** Automated attempts may target web or API login endpoints | A1 | 3 | 2 | 6 Medium | API login uses LoginRateThrottle with 5/min; fuzz S7 confirmed HTTP 429. Web login needs separate review | Partly fixed; API login throttle verified |
 | T8 | Spoofing | **Stolen token works forever.** API tokens never expire, are the same for every login and are stored in plaintext | A1 | 2 | 3 | 6 Medium | 24 h expiry, new token on each login | Fixed (PR #2): JWT, access 15 min, refresh 1 day; old tokens rejected (CI test) |
 | T9 | Info disclosure | **Cookies and tokens sent over plain HTTP.** No HTTPS redirect, HSTS or Secure cookie flags | A1 | 2 | 3 | 6 Medium | Enable the HTTPS settings; TLS at the edge | Fixed in settings (PR #5): HTTPS redirect, HSTS, Secure cookies when `DEBUG` is off, checked by `manage.py check --deploy` in CI; TLS at the edge at endterm |
-| T10 | Elevation | **Admin login is publicly reachable** at `/admin/`, increasing exposure to targeted guessing | A4 | 2 | 3 | 6 Medium | Restrict by IP, VPN or WAF/network policy; require strong staff authentication | Open warning; fuzz S11 reports HTTP 200, not an authentication bypass |
+| T10 | Elevation | **Admin login is publicly reachable** at `/admin/`, increasing exposure to targeted guessing | A4 | 2 | 3 | 6 Medium | WAF rule 1000100 blocks `/admin/` for every address outside `waf/admin-allowlist.txt` (default: localhost only); path normalised, `X-Forwarded-For` not trusted; staff authentication stays required | Fixed (WAF IP allow-list); `security_tests.py` S11 now PASS |
 | T11 | DoS | **Request floods.** High request volume can affect API or search availability | A6 | 3 | 2 | 6 Medium | DRF anonymous/user throttles and 5/min API login throttle; fuzz S7 confirmed HTTP 429 | Partly fixed; broader flood protection requires review |
 | T12 | Tampering | **CORS allows untrusted origins to access cross-origin resources** | A2 | 2 | 2 | 4 Medium | Explicit origin allowlist and restricted WAF 403 CORS headers | Fixed (PR #5 and PR #36); ZAP [10098] and fuzz S10 passed |
 | T13 | Tampering | **Promo and totals are not enforced.** Delivery fee and discount are only shown, never saved on the order; a coupon is never used up, so it can be reused | A3 | 2 | 2 | 4 Medium | Store price, total and applied promo on `Order`; invalidate coupon after use | Open (needs model change) |
@@ -162,7 +162,7 @@ The following checks were executed against the local Docker deployment and Djang
 | Token rotation | PASS; new token on login | T8 |
 | Security headers | PASS | T9 |
 | Foreign CORS origin | PASS; rejected | T12 |
-| Admin login reachability | WARN; HTTP 200 | T10 |
+| Admin login reachability | PASS; HTTP 403 from a non-allow-listed address | T10 |
 | Server version disclosure | PASS; no version exposed | Information disclosure |
 
 **Automated evidence**

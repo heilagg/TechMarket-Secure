@@ -1,0 +1,9 @@
+# Trusted addresses for the Django admin panel (/admin/). One IP or CIDR range per line.
+# Everyone else gets HTTP 403 from the WAF. Empty list = admin closed for everybody.
+#
+# Production: put the office or VPN address here, for example 203.0.113.10 or 203.0.113.0/28.
+# Local Docker Desktop (Mac/Windows): the WAF sees your browser as the Docker gateway address.
+# Find it with:   docker compose logs waf | grep "/admin/"      (first field of the line)
+# then add that address below and run:   docker compose restart waf
+127.0.0.1
+::1

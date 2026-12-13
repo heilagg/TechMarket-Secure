@@ -50,7 +50,16 @@ Rollout:
 3. Add exclusions only for proven false positives.
 4. Set `WAF_MODE=On` to block. Re-run `security_tests.py` and ZAP.
 
-Default mode is **`On`** (blocking). Also recommended at the WAF: allow `/admin/` only from trusted IPs, stricter rate limit on `/login/` and `/api/auth/login/`.
+Default mode is **`On`** (blocking). **Admin panel IP restriction (T10).** `waf/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf` blocks `/admin/` with HTTP 403 for every client whose address is not in `waf/admin-allowlist.txt` (rule id 1000100). The address is the TCP peer, `X-Forwarded-For` is not trusted, and the path is normalised so `//admin/`, `/ADMIN/` and `/%61dmin/` are blocked too. Default allow-list: `127.0.0.1` and `::1` (closed by default). In production put the office or VPN range there. On Docker Desktop your browser appears as the Docker gateway address; read it from `docker compose logs waf | grep /admin/`, add it to the file and run `docker compose restart waf`.
+
+Check:
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8084/admin/login/   # 403 when your address is not allowed, 200 or 302 when it is
+docker compose logs waf | grep 1000100                                       # the blocked attempts
+```
+
+Also recommended: a stricter rate limit on `/login/` and `/api/auth/login/` (the application already throttles them).
 The image's variable names (`MODSEC_*`, `PARANOIA`, `BACKEND`) should be checked against the image documentation on first run.
 
 ## 5. Dynamic security analysis (DAST and fuzzing)

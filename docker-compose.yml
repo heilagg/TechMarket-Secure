@@ -25,6 +25,10 @@ services:
       MODSEC_AUDIT_LOG_FORMAT: JSON
       CORS_HEADER_ACCESS_CONTROL_ALLOW_HEADERS: "Content-Type, Authorization, X-CSRFToken"
       CORS_HEADER_403_ALLOW_ORIGIN: "http://localhost:8084"
+    volumes:
+      # Admin panel only from trusted IPs (threat T10). Edit waf/admin-allowlist.txt.
+      - ./waf/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf:ro
+      - ./waf/admin-allowlist.txt:/etc/modsecurity.d/admin-allowlist.txt:ro
     depends_on:
       web:
         condition: service_healthy
