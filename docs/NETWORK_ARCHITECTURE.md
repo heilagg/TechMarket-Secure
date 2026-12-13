@@ -158,3 +158,11 @@ sudo ss -tlnp      # verify: only 22, 80, 443 on 0.0.0.0; 3000/9090/9093/8080 on
 4. Egress filtering for Alertmanager (allow only `api.telegram.org`) via an egress proxy or `DOCKER-USER` rules.
 5. Replace the Docker socket mount for Alloy with a read-only socket proxy.
 6. `.env.example` uses origin `http://localhost:8081`, but the WAF is published on `8084`: align them.
+
+## 9. Evidence (local run, 2026-12-13)
+
+| Check | Command | Result |
+|---|---|---|
+| Three isolated networks | `docker network ls` | `techmarket-secure_edge`, `_internal`, `_monitoring` |
+| App has no internet egress | `docker compose exec web python -c "...urlopen('https://example.com')"` | `URLError: [Errno -3] Temporary failure in name resolution` |
+| Only the WAF is public | `docker compose ps` | `waf 0.0.0.0:8084`; grafana, prometheus, alertmanager on `127.0.0.1`; web, loki, blackbox, alloy not published |
