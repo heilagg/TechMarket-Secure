@@ -8,3 +8,10 @@
 /requirements.txt                @sunriseparalellum @heilagg
 /infra/                          @sunriseparalellum @ayekaa06
 /techmarket_project/settings.py  @heilagg @sunriseparalellum
+# AI agent rules, IDE settings and monitoring are security controls
+/AGENTS.md                       @sunriseparalellum @heilagg
+/CLAUDE.md                       @sunriseparalellum @heilagg
+/.claude/                        @sunriseparalellum @heilagg
+/.vscode/                        @sunriseparalellum @heilagg
+/scripts/ai_guard.py             @sunriseparalellum @heilagg
+/monitoring/                     @sunriseparalellum @ayekaa06

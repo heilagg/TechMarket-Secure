@@ -194,9 +194,16 @@ LOGOUT_REDIRECT_URL = 'home'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 
+# Identity provider (Keycloak, OpenID Connect). Empty KEYCLOAK_ISSUER switches it off.
+# Example: http://localhost:8080/realms/techmarket
+KEYCLOAK_ISSUER = env("KEYCLOAK_ISSUER", "").rstrip("/")
+KEYCLOAK_CLIENT_ID = env("KEYCLOAK_CLIENT_ID", "techmarket-web")
+KEYCLOAK_JWKS_URL = env("KEYCLOAK_JWKS_URL", f"{KEYCLOAK_ISSUER}/protocol/openid-connect/certs")
+
 # Django REST Framework
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
+        'shop.keycloak_auth.KeycloakJWTAuthentication',
         'rest_framework_simplejwt.authentication.JWTAuthentication',
         'rest_framework.authentication.SessionAuthentication',
     ],

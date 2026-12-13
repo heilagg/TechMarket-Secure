@@ -248,14 +248,37 @@ jobs:
         with:
           name: dast-report
           path: zap-out/
+  ai-guard:
+    name: AI agent guard (rules + prompt-injection scan)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Agent config intact, no hidden instructions in the repository, guard detects the demo payloads
+        run: python scripts/ai_guard.py --self-test
+
   security-gate:
     name: security-gate
     if: always()
-    needs: [secrets-scan, sast, sca, tests]
+    needs: [secrets-scan, sast, sca, tests, container, dast, ai-guard]
     runs-on: ubuntu-latest
     steps:
       - name: All security gates must pass
+        env:
+          RESULTS: >-
+            secrets-scan=${{ needs.secrets-scan.result }}
+            sast=${{ needs.sast.result }}
+            sca=${{ needs.sca.result }}
+            tests=${{ needs.tests.result }}
+            container=${{ needs.container.result }}
+            dast=${{ needs.dast.result }}
+            ai-guard=${{ needs.ai-guard.result }}
         run: |
-          echo "secrets-scan=${{ needs.secrets-scan.result }} sast=${{ needs.sast.result }} sca=${{ needs.sca.result }} tests=${{ needs.tests.result }}"
-          [ "${{ needs.secrets-scan.result }}" = success ] && [ "${{ needs.sast.result }}" = success ] \
-            && [ "${{ needs.sca.result }}" = success ] && [ "${{ needs.tests.result }}" = success ]
+          echo "$RESULTS"
+          for r in $RESULTS; do
+            [ "${r#*=}" = success ] || { echo "Gate failed: $r"; exit 1; }
+          done

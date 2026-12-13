@@ -32,6 +32,8 @@ Only the WAF is published. The app runs on a network without internet access.
 
 ## 3. Secrets management
 
+Secrets are encrypted in the repository with SOPS + age and provisioned with Vault Agent as files (see `docs/SECRETS.md`). The text below describes the minimum fallback for local runs.
+
 - No secret is stored in the image or in the repository. `DJANGO_SECRET_KEY` and other values come from environment variables loaded from `.env`, which is git-ignored (`.env.example` shows the names only).
 - `settings_prod.py` refuses to start with a missing, short or `django-insecure` key, and without an explicit `ALLOWED_HOSTS`.
 - The key that was committed earlier is compromised. Generate a new one: `python -c "import secrets; print(secrets.token_urlsafe(50))"`.
@@ -43,12 +45,12 @@ Only the WAF is published. The app runs on a network without internet access.
 OWASP Core Rule Set at paranoia level 1 in front of the app (`waf` service).
 
 Rollout:
-1. `WAF_MODE=DetectionOnly`: requests are logged, nothing is blocked.
+1. `WAF_MODE=DetectionOnly`: requests are logged, nothing is blocked. (Only for tuning; the default is now `On`.)
 2. Run normal use and the ZAP scan, read the audit log, note false positives.
 3. Add exclusions only for proven false positives.
 4. Set `WAF_MODE=On` to block. Re-run `security_tests.py` and ZAP.
 
-Also planned at the WAF: allow `/admin/` only from trusted IPs, stricter rate limit on `/login/` and `/api/auth/login/`.
+Default mode is **`On`** (blocking). Also recommended at the WAF: allow `/admin/` only from trusted IPs, stricter rate limit on `/login/` and `/api/auth/login/`.
 The image's variable names (`MODSEC_*`, `PARANOIA`, `BACKEND`) should be checked against the image documentation on first run.
 
 ## 5. Dynamic security analysis (DAST and fuzzing)
@@ -71,7 +73,7 @@ docker compose --profile dast run --rm zap        # through the WAF
 
 Reports go to `reports/` (HTML and JSON).
 
-**Pipeline use (for the CI owner):** start the app with test data, run `security_tests.py`, fail the job on exit code 1, upload `reports/` as an artifact. Example job (not yet run in CI):
+**Pipeline use (for the CI owner):** start the app with test data, run `security_tests.py`, fail the job on exit code 1, upload `reports/` as an artifact. Example job (the ZAP baseline is already a CI job; this one adds the attack suite):
 
 ```yaml
 dast:
@@ -120,7 +122,22 @@ docker compose logs --no-color web waf | python scripts/log_alerts.py
 
 Exit code 1 when an alert fires, so it can run from cron or a scheduled workflow and open an incident issue.
 
-Limits: this is log-based detection, not a full metrics stack. A natural extension is shipping the same JSON logs to Loki or an ELK stack with dashboards.
+### Dashboard (Grafana + Loki)
+
+`monitoring/` runs Promtail (collects the `web` and `waf` container logs), Loki (stores 7 days) and Grafana with the provisioned dashboard **TechMarket Security**:
+
+```bash
+cp .env.example .env                      # set GRAFANA_ADMIN_PASSWORD, DJANGO_SECRET_KEY
+docker compose up -d                      # app + WAF
+cd monitoring && docker compose --env-file ../.env up -d
+# http://localhost:3000  (admin / GRAFANA_ADMIN_PASSWORD)
+```
+
+Panels: requests, successful and failed logins, denied requests (401/403/429), 5xx errors, WAF blocks, requests per minute by status, security events per minute, top source IPs of failed logins, and the live audit log. Grafana listens on localhost only, anonymous access and sign-up are off, Loki is not published.
+
+Accepted risk: Promtail mounts the Docker socket read-only to discover containers. Anyone who controls the Promtail container can read all container logs. It runs with `no-new-privileges`, has no published port and is on its own network. For a real production system, replace it with the Docker logging driver for Loki or a log agent on the host.
+
+`scripts/log_alerts.py` stays as a scheduled check that exits with code 1 when an alert fires.
 
 ## 7. Incident management
 
@@ -134,3 +151,7 @@ See `docs/INCIDENT_RESPONSE.md` and the GitHub issue form `.github/ISSUE_TEMPLAT
 4. Create a test user and phone, run `security_tests.py` against `http://localhost:8080`.
 5. `docker compose --profile dast run --rm zap`, read `reports/zap-report.html`.
 6. Switch `WAF_MODE=On` after tuning, run steps 4 and 5 again.
+
+## 9. Identity (Keycloak)
+
+API requests can carry a Keycloak access token. See `docs/IDENTITY.md`. The application verifies signature, issuer, expiry and client, and writes `keycloak_login` and `keycloak_auth_rejected` events to the audit log, which appear on the dashboard.

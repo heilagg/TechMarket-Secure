@@ -1,0 +1,55 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.local)",
+      "Read(./.env.production)",
+      "Read(./secrets/**)",
+      "Read(./infra/vault/.env)",
+      "Read(./infra/.env)",
+      "Read(**/*.pem)",
+      "Read(**/*.key)",
+      "Read(**/*.age)",
+      "Read(~/.ssh/**)",
+      "Edit(./.env)",
+      "Edit(./secrets/**)",
+      "Edit(./.github/workflows/**)",
+      "Edit(./.gitleaks.toml)",
+      "Edit(./.gitleaksignore)",
+      "Edit(./semgrep-rules/**)",
+      "Edit(./.pre-commit-config.yaml)",
+      "Edit(./.github/CODEOWNERS)",
+      "Edit(./AGENTS.md)",
+      "Edit(./CLAUDE.md)",
+      "Edit(./.claude/**)",
+      "Bash(curl:*)",
+      "Bash(wget:*)",
+      "Bash(nc:*)",
+      "Bash(ssh:*)",
+      "Bash(scp:*)",
+      "Bash(sudo:*)",
+      "Bash(rm -rf:*)",
+      "Bash(git push:*)",
+      "Bash(git reset --hard:*)",
+      "Bash(git commit --no-verify:*)",
+      "Bash(cat .env:*)",
+      "Bash(printenv:*)",
+      "Bash(env:*)"
+    ],
+    "ask": [
+      "Bash(pip install:*)",
+      "Bash(docker:*)",
+      "Bash(git commit:*)"
+    ],
+    "allow": [
+      "Bash(python manage.py test:*)",
+      "Bash(python manage.py check:*)",
+      "Bash(pre-commit run:*)",
+      "Bash(git status)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(pip-audit:*)",
+      "Bash(bandit:*)"
+    ]
+  }
+}

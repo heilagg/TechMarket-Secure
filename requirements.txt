@@ -8,3 +8,5 @@ tzdata==2026.5
 argon2-cffi==25.1.0
 djangorestframework-simplejwt==5.5.1
 gunicorn==27.0.1
+PyJWT==2.15.1
+cryptography==51.0.1
