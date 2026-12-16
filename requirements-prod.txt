@@ -1,2 +1,2 @@
 # Additional production dependencies
-whitenoise==6.9.0
+whitenoise==6.12.0
